@@ -915,6 +915,42 @@ select.has-value{font-weight:700;color:var(--navy);}
 }
 #screen-confirm.active { display: flex; }
 
+
+/* ── Notices & Documents ─────────────────────────────────────── */
+#maintab-notices .nt-wrap{max-width:760px;margin:0 auto;padding:10px 16px 90px;}
+.hc-pip{display:none;background:var(--red);color:#fff;font-size:13px;font-weight:800;border-radius:12px;min-width:24px;height:24px;padding:0 7px;align-items:center;justify-content:center;flex-shrink:0;}
+.hc-pip.show{display:inline-flex;}
+.nt-item{display:flex;align-items:center;gap:12px;padding:14px 4px;border-bottom:1px solid var(--line);cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.nt-item:last-child{border-bottom:none;}
+.nt-item:active{background:rgba(24,34,74,.05);}
+.nt-item .nt-main{flex:1;min-width:0;}
+.nt-item .nt-t{font-weight:700;font-size:15.5px;color:var(--ink);line-height:1.3;}
+.nt-item .nt-m{font-size:12.5px;color:var(--mut);margin-top:3px;}
+.nt-tag{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;padding:3px 8px;border-radius:20px;background:var(--blue-bg);color:var(--blue);margin-bottom:5px;}
+.nt-tag.alert{background:var(--red-bg);color:var(--red);}
+.nt-tag.toolbox{background:var(--or-bg);color:var(--or-t);}
+.nt-st{font-size:12px;font-weight:800;padding:5px 10px;border-radius:20px;white-space:nowrap;flex-shrink:0;}
+.nt-st.todo{background:var(--red-bg);color:var(--red);}
+.nt-st.done{background:var(--green-bg);color:var(--green);}
+.nt-st.pend{background:var(--yl-bg);color:var(--yl);}
+.nt-doc{border:1px solid var(--line);border-radius:var(--r);overflow:hidden;margin-bottom:12px;background:#fff;}
+.nt-doc-h{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--navy);color:#fff;font-weight:700;font-size:13.5px;}
+.nt-doc-h span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.nt-doc-h button{background:rgba(255,255,255,.16);border:none;color:#fff;border-radius:8px;padding:7px 11px;font-size:12.5px;font-weight:700;}
+.nt-pages{background:#5A5E6B;padding:8px;}
+.nt-pages canvas,.nt-pages img{display:block;width:100%;height:auto;background:#fff;margin:0 auto 8px;box-shadow:0 1px 4px rgba(0,0,0,.3);}
+.nt-pages canvas:last-child,.nt-pages img:last-child{margin-bottom:0;}
+.nt-pages .nt-load{color:#fff;text-align:center;padding:30px 10px;font-size:13.5px;}
+.nt-check{display:flex;align-items:flex-start;gap:12px;padding:14px;border:2px solid var(--line);border-radius:var(--r);cursor:pointer;margin-top:14px;-webkit-tap-highlight-color:transparent;}
+.nt-check.on{border-color:var(--green);background:var(--green-bg);}
+.nt-check .box{width:28px;height:28px;border-radius:8px;border:2px solid var(--mut);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-weight:900;color:#fff;font-size:17px;}
+.nt-check.on .box{background:var(--green);border-color:var(--green);}
+.nt-check .lbl{font-weight:700;font-size:15px;line-height:1.35;color:var(--ink);}
+.nt-banner{display:flex;align-items:center;gap:12px;background:var(--red-bg);border:1.5px solid var(--red);color:var(--red);border-radius:var(--r);padding:12px 14px;margin:0 0 14px;cursor:pointer;font-weight:700;font-size:14px;line-height:1.35;}
+.nt-banner .ic{font-size:22px;}
+.nt-banner .go{margin-left:auto;font-size:20px;}
+.nt-signed-list{font-size:13px;color:var(--mut);line-height:1.7;margin-top:6px;}
+
 /* Job modal uses flight-ops modal structure */
 </style>
 </head>
@@ -960,6 +996,15 @@ select.has-value{font-weight:700;color:var(--navy);}
         <div class="hc-label">Ops Forms</div>
         <div class="hc-sub">SWMS, W&amp;B, pax briefing &amp; flight log</div>
       </div>
+      <span class="hc-arrow">›</span>
+    </button>
+    <button class="home-card" onclick="showMainTab('notices')">
+      <span class="hc-icon">📢</span>
+      <div class="hc-text">
+        <div class="hc-label">Notices &amp; Documents</div>
+        <div class="hc-sub" id="hc-notices-sub">Safety notices, alerts &amp; toolbox notes to read and sign</div>
+      </div>
+      <span class="hc-pip" id="hc-notices-pip"></span>
       <span class="hc-arrow">›</span>
     </button>
     <button class="home-card" onclick="showMainTab('settings')">
@@ -1193,6 +1238,11 @@ select.has-value{font-weight:700;color:var(--navy);}
 
 </div><!-- end maintab-jobs -->
 
+<!-- ============ MAIN TAB: NOTICES & DOCUMENTS ============ -->
+<div id="maintab-notices" class="maintab">
+  <div class="nt-wrap" id="nt-mount"></div>
+</div><!-- end maintab-notices -->
+
 <!-- ============ MAIN TAB: CALENDAR ============ -->
 <div id="maintab-calendar" class="maintab">
   <div style="padding:10px 16px 0;"><button class="btn ghost small" onclick="showMainTab('home')">‹ Home</button></div>
@@ -1261,6 +1311,7 @@ select.has-value{font-weight:700;color:var(--navy);}
 <div class="screen" id="scr-home">
   <button class="btn ghost small" style="margin-bottom:12px;" onclick="showMainTab('home')">‹ Home</button>
   <h1 class="page" id="home-title">Ops Forms</h1>
+  <div id="nt-banner-ops"></div>
   <button class="btn amber bigaction" id="btn-newflight" onclick="App.newFlight()">Start new flight paperwork</button>
   <button class="btn ghost" style="margin-top:12px;" onclick="App.showLog()">Flight log &mdash; pilots &amp; helicopters</button>
   <div id="resume-wrap"></div>
@@ -2203,7 +2254,7 @@ const Modal = {
 $('modal-bg').addEventListener('click', e => { if (e.target === $('modal-bg')) Modal.hide(); });
 function riskClass(v) { return v <= 3 ? 'rG' : v <= 5 ? 'rY' : v <= 7 ? 'rO' : 'rR'; }
 function pad2(n) { return String(n).padStart(2, '0'); }
-const APP_VERSION = 'v62'; // keep in step with CACHE_NAME in sw.js — one bump, both places
+const APP_VERSION = 'v63'; // keep in step with CACHE_NAME in sw.js — one bump, both places
 function todayISO() { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth()+1) + '-' + pad2(d.getDate()); }
 
 /* All server calls go through here so the device token rides along.
@@ -2362,7 +2413,7 @@ const App = {
       if (this.S.configured) await DB.put('kv', this.S, 'settings');
     }
     this.syncFleetFromServer(); // fire-and-forget: picks up any admin fleet/W&B changes since this device last opened, offline-safe
-    window.addEventListener('online',  () => { this.updatePill(); this.trySync(); this.syncFleetFromServer(); if (typeof jAutoSync === 'function') jAutoSync(); });
+    window.addEventListener('online',  () => { this.updatePill(); this.trySync(); this.syncFleetFromServer(); if (typeof jAutoSync === 'function') jAutoSync(); if (typeof Notices !== 'undefined') Notices.sync(); });
     window.addEventListener('offline', () => this.updatePill());
     this.setChip(this.fleetChip());
     if (!this.S.configured) this.show('scr-setup');
@@ -2599,6 +2650,7 @@ const App = {
     showMainTab('home');
   },
   renderHome() {
+    if (typeof Notices !== 'undefined') Notices.renderBanners();
     const draft = this.flights.find(f => f.status === 'draft');
     $('resume-wrap').innerHTML = draft
       ? '<button class="btn ghost bigaction" style="margin-top:12px;" onclick="App.resumeFlight(\'' + draft.id + '\')">▶ Resume paperwork in progress <span style="font-weight:600;color:var(--mut);font-size:16px;">(started ' + fmtDT(draft.createdAt) + ')</span></button>'
@@ -5090,6 +5142,11 @@ function showMainTab(tab) {
     App.renderHome();
     App.show('scr-home'); return;
   }
+  if(tab==='notices'){
+    document.getElementById('maintab-notices').classList.add('mtactive');
+    Notices.openList();
+    window.scrollTo(0,0); return;
+  }
   if(tab==='calendar'){
     document.getElementById('maintab-calendar').classList.add('mtactive');
     calRefresh();
@@ -5556,7 +5613,294 @@ async function calImportDrafts() {
   } catch (e) { /* offline — silently skip, will retry next app open */ }
 }
 
-App.init();
+/* ================================================================
+   NOTICES & DOCUMENTS — safety notices, alerts, toolbox meeting notes,
+   forms. Office issues them from admin.html; each pilot reads the
+   document here and signs to acknowledge. Offline-friendly: the list
+   and the documents are cached on the iPad once downloaded, and a
+   signature made offline is queued and sent automatically when back
+   online (it keeps the time it was actually signed).
+   ================================================================ */
+const Notices = {
+  list: [], serverPilots: [], queue: [], cur: null, pad: null, ticked: false,
+  _flushing: false, _syncing: false, _pdfjs: null, _blobUrls: [],
+
+  async init() {
+    try {
+      this.list  = (await DB.get('kv', 'notices')) || [];
+      this.queue = (await DB.get('kv', 'noticeAckQueue')) || [];
+      this.serverPilots = (await DB.get('kv', 'noticePilots')) || [];
+    } catch (e) { /* first run */ }
+    this.renderBadges();
+    this.sync();
+  },
+  async sync() {
+    if (this._syncing) return;
+    this._syncing = true;
+    try {
+      await this.flushQueue();
+      const res = await apiFetch('/api/notices?refresh=1', { cache: 'no-store' });
+      if (res.ok) {
+        const d = await res.json();
+        this.list = d.notices || [];
+        this.serverPilots = d.pilots || [];
+        await DB.put('kv', this.list, 'notices');
+        await DB.put('kv', this.serverPilots, 'noticePilots');
+        this.prefetchFiles(); // so pilots can read them later with no signal
+      }
+    } catch (e) { /* offline — cached list stays */ }
+    finally { this._syncing = false; }
+    this.renderBadges();
+    this.rerender();
+  },
+
+  /* ---------- status helpers ---------- */
+  pilotNames() {
+    const seen = new Set(), out = [];
+    const crew = (App.S && App.S.crew ? App.S.crew.map(c => c.name) : []);
+    crew.concat(this.serverPilots).forEach(n => { const k = String(n || '').trim().toLowerCase(); if (k && !seen.has(k)) { seen.add(k); out.push(String(n).trim()); } });
+    return out.sort((a, b) => a.localeCompare(b));
+  },
+  queued(n, pilot) { return this.queue.find(q => q.noticeId === n.id && q.pilot.toLowerCase() === String(pilot).toLowerCase()); },
+  serverAck(n, pilot) { return (n.acks || []).find(a => a.pilot.toLowerCase() === String(pilot).toLowerCase()); },
+  status(n, pilot) {
+    if (!pilot) return 'none';
+    if (this.serverAck(n, pilot)) return 'done';
+    if (this.queued(n, pilot)) return 'pend';
+    return n.required.some(r => r.toLowerCase() === pilot.toLowerCase()) ? 'todo' : 'na';
+  },
+  outstanding(n) { return (n.outstanding || []).filter(p => !this.queued(n, p)); },
+  async getPilot() { try { return (await DB.get('kv', 'noticePilot')) || ''; } catch (e) { return ''; } },
+  async setPilot(p) { try { await DB.put('kv', p || '', 'noticePilot'); } catch (e) {} },
+  tagClass(t) { return t === 'Safety Notice' || t === 'Safety Alert' ? 'alert' : t === 'Toolbox Meeting' ? 'toolbox' : ''; },
+  ymd(s) { if (!s) return ''; const p = s.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }); },
+
+  /* ---------- badges (home card + Ops Forms banner) ---------- */
+  renderBadges() {
+    const waiting = this.list.filter(n => this.outstanding(n).length).length;
+    const pip = $('hc-notices-pip'), sub = $('hc-notices-sub');
+    if (pip) { pip.textContent = waiting; pip.classList.toggle('show', waiting > 0); }
+    if (sub) sub.textContent = waiting ? (waiting + (waiting === 1 ? ' document' : ' documents') + ' waiting for pilot signatures') : 'Safety notices, alerts & toolbox notes to read and sign';
+    this.renderBanners();
+  },
+  renderBanners() {
+    const box = $('nt-banner-ops'); if (!box) return;
+    const safety = this.list.filter(n => (n.type === 'Safety Notice' || n.type === 'Safety Alert') && this.outstanding(n).length);
+    box.innerHTML = safety.length
+      ? '<div class="nt-banner" onclick="showMainTab(\'notices\')"><span class="ic">⚠️</span><span>' +
+          (safety.length === 1 ? esc(safety[0].fileNo || safety[0].type) + ' — ' + esc(safety[0].title) + ': ' + this.outstanding(safety[0]).length + ' pilot(s) still to read &amp; sign.'
+                               : safety.length + ' safety notices still need pilot signatures.') +
+          ' Tap to read.</span><span class="go">›</span></div>'
+      : '';
+  },
+  rerender() {
+    const tab = $('maintab-notices');
+    if (!tab || !tab.classList.contains('mtactive')) return;
+    if (!this.cur) this.openList();
+    else if (!this.pad || this.pad.empty) { // don't wipe a signature in progress
+      const fresh = this.list.find(n => n.id === this.cur.id);
+      if (!fresh) { toast('That notice has been withdrawn by the office'); this.openList(); }
+    }
+  },
+
+  /* ---------- list screen ---------- */
+  async openList() {
+    this.cur = null; this.pad = null; this._revokeBlobs();
+    const pilot = await this.getPilot();
+    const names = this.pilotNames();
+    const sel = names.includes(pilot) ? pilot : '';
+    const items = this.list.slice();
+    const todo = sel ? items.filter(n => this.status(n, sel) === 'todo') : items.filter(n => this.outstanding(n).length);
+    const rest = items.filter(n => !todo.includes(n));
+    const row = n => {
+      const st = this.status(n, sel);
+      const outN = this.outstanding(n).length;
+      const badge = sel
+        ? (st === 'done' ? '<span class="nt-st done">Signed ✓</span>' : st === 'pend' ? '<span class="nt-st pend">Signed · sending</span>' : st === 'todo' ? '<span class="nt-st todo">Read &amp; sign</span>' : '<span class="nt-st done" style="background:var(--line);color:var(--mut)">Not required</span>')
+        : (outN ? '<span class="nt-st todo">' + outN + ' to sign</span>' : '<span class="nt-st done">All signed ✓</span>');
+      return '<div class="nt-item" onclick="Notices.open(\'' + esc(n.id) + '\')"><div class="nt-main">' +
+        '<span class="nt-tag ' + this.tagClass(n.type) + '">' + esc(n.type) + '</span>' +
+        '<div class="nt-t">' + esc(n.title) + '</div>' +
+        '<div class="nt-m">' + (n.fileNo ? esc(n.fileNo) + ' · ' : '') + 'Issued ' + esc(this.ymd(n.issueDate)) + ' · ' + n.files.length + (n.files.length === 1 ? ' document' : ' documents') + '</div>' +
+        '</div>' + badge + '<span class="hc-arrow" style="color:var(--mut);font-size:20px;">›</span></div>';
+    };
+    const pend = this.queue.length;
+    $('nt-mount').innerHTML =
+      '<button class="btn ghost small" style="margin-bottom:12px;" onclick="showMainTab(\'home\')">‹ Home</button>' +
+      '<h1 class="page">Notices &amp; Documents</h1>' +
+      '<div class="card"><h2>Who\'s reading?</h2><p class="sub">Pick your name to see what you still need to read and sign.</p>' +
+        '<select id="nt-pilot" onchange="Notices.pickPilot(this.value)"><option value="">Select your name…</option>' +
+        names.map(nm => '<option' + (nm === sel ? ' selected' : '') + '>' + esc(nm) + '</option>').join('') + '</select></div>' +
+      (pend ? '<div class="note" style="margin-bottom:14px;">' + pend + ' signature(s) saved on this iPad, waiting for signal to send to the office. They send automatically.</div>' : '') +
+      '<div class="card"><h2>' + (sel ? 'To read &amp; sign' : 'Waiting for signatures') + '</h2>' +
+        (todo.length ? todo.map(row).join('') : '<p class="sub" style="margin:6px 0 0;">' + (items.length ? 'Nothing outstanding ✓' : 'Nothing has been issued yet.') + '</p>') + '</div>' +
+      (rest.length ? '<div class="card"><h2>' + (sel ? 'Other current documents' : 'All signed') + '</h2>' + rest.map(row).join('') + '</div>' : '') +
+      '<button class="btn ghost small" onclick="Notices.sync().then(()=>toast(navigator.onLine?\'Up to date\':\'Offline — showing saved copy\'))">↻ Check for new notices</button>';
+  },
+  async pickPilot(p) { await this.setPilot(p); this.cur ? this.renderAck() : this.openList(); },
+
+  /* ---------- detail / read & sign ---------- */
+  async open(id) {
+    const n = this.list.find(x => x.id === id); if (!n) return;
+    this.cur = n; this.ticked = false; this.pad = null; this._revokeBlobs();
+    $('nt-mount').innerHTML =
+      '<button class="btn ghost small" style="margin-bottom:12px;" onclick="Notices.openList()">‹ All notices</button>' +
+      '<span class="nt-tag ' + this.tagClass(n.type) + '">' + esc(n.type) + '</span>' +
+      '<h1 class="page" style="margin-top:4px;">' + esc(n.title) + '</h1>' +
+      '<p class="sub" style="color:var(--mut);margin:-8px 0 14px;font-size:13px;">' + (n.fileNo ? esc(n.fileNo) + ' · ' : '') + 'Issued ' + esc(this.ymd(n.issueDate)) + (n.issuedBy ? ' by ' + esc(n.issuedBy) : '') + '</p>' +
+      (n.summary ? '<div class="card"><div style="font-size:15px;line-height:1.5;">' + esc(n.summary) + '</div></div>' : '') +
+      n.files.map(f => '<div class="nt-doc"><div class="nt-doc-h"><span>📄 ' + esc(f.name) + '</span><button onclick="Notices.fullscreen(\'' + esc(f.fid) + '\')">Full screen ⤢</button></div>' +
+        '<div class="nt-pages" id="ntp-' + esc(f.fid) + '"><div class="nt-load">Loading document…</div></div></div>').join('') +
+      '<div id="nt-ack"></div>';
+    window.scrollTo(0, 0);
+    this.renderAck();
+    for (const f of n.files) await this.renderFile(n, f);
+  },
+  async renderAck() {
+    const n = this.cur; if (!n || !$('nt-ack')) return;
+    const pilot = await this.getPilot();
+    const names = this.pilotNames();
+    const sel = names.includes(pilot) ? pilot : '';
+    const st = this.status(n, sel);
+    const signedBy = (n.acks || []).map(a => esc(a.pilot) + ' — ' + fmtDT(a.signedAt))
+      .concat(this.queue.filter(q => q.noticeId === n.id).map(q => esc(q.pilot) + ' — ' + fmtDT(q.signedAt) + ' (sending)'));
+    const outs = this.outstanding(n);
+    let html = '<div class="card"><h2>Acknowledge</h2>' +
+      '<label class="fl">Your name <span class="req">*</span></label>' +
+      '<select id="nt-pilot2" onchange="Notices.pickPilot(this.value)"><option value="">Select your name…</option>' +
+      names.map(nm => '<option' + (nm === sel ? ' selected' : '') + '>' + esc(nm) + '</option>').join('') + '</select>';
+    if (st === 'done' || st === 'pend') {
+      const a = this.serverAck(n, sel) || this.queued(n, sel);
+      html += '<div class="note" style="margin-top:14px;background:var(--green-bg);border-color:var(--green);color:var(--green-dk);"><b>✓ ' + esc(sel) + ' signed this on ' + fmtDT(a.signedAt) + '.</b>' +
+        (st === 'pend' ? ' Saved on this iPad — it will send to the office automatically when there\'s signal.' : '') + '</div>';
+    } else if (sel) {
+      html += '<div class="nt-check' + (this.ticked ? ' on' : '') + '" id="nt-tick" onclick="Notices.toggleTick()">' +
+          '<span class="box">' + (this.ticked ? '✓' : '') + '</span>' +
+          '<span class="lbl">I have read and understood this ' + esc(n.type.toLowerCase()) + ' and its attachments.</span></div>' +
+        '<label class="fl">Signature <span class="req">*</span></label>' +
+        '<div class="sigwrap"><canvas id="sig-notice" style="height:160px;"></canvas></div>' +
+        '<div class="sigbar"><span class="hint" id="nt-sighint">Sign above with your finger</span><button type="button" class="btn ghost small" onclick="Notices.pad && Notices.pad.clear()">Clear</button></div>' +
+        '<button class="btn amber bigaction" style="margin-top:16px;" onclick="Notices.submit()">Sign &amp; submit ✓</button>';
+    } else {
+      html += '<p class="sub" style="margin-top:10px;">Select your name above, then tick and sign.</p>';
+    }
+    html += (signedBy.length ? '<div class="nt-signed-list"><b>Signed:</b><br>' + signedBy.join('<br>') + '</div>' : '') +
+      (outs.length ? '<div class="nt-signed-list"><b>Still to sign:</b> ' + outs.map(esc).join(', ') + '</div>' : '') + '</div>';
+    $('nt-ack').innerHTML = html;
+    if ($('sig-notice')) this.pad = new SigPad($('sig-notice'), () => { const h = $('nt-sighint'); if (h) h.textContent = this.pad.empty ? 'Sign above with your finger' : 'Signature captured ✓'; });
+    else this.pad = null;
+  },
+  toggleTick() { this.ticked = !this.ticked; const t = $('nt-tick'); if (t) { t.classList.toggle('on', this.ticked); t.querySelector('.box').textContent = this.ticked ? '✓' : ''; } },
+  async submit() {
+    const n = this.cur; if (!n) return;
+    const pilot = $('nt-pilot2') ? $('nt-pilot2').value : '';
+    if (!pilot) return toast('Select your name first');
+    if (!this.ticked) return toast('Tick the box to confirm you\'ve read and understood it');
+    if (!this.pad || this.pad.empty) return toast('Please sign in the box');
+    const rec = { noticeId: n.id, pilot, sigDataUrl: this.pad.data(), signedAt: new Date().toISOString(),
+                  clientAckId: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7) };
+    this.queue.push(rec);
+    await DB.put('kv', this.queue, 'noticeAckQueue');
+    this.pad = null;
+    await this.flushQueue();
+    const sent = !this.queued(n, pilot);
+    toast(sent ? '✓ Signed — thanks ' + pilot.split(' ')[0] : '✓ Signed and saved on this iPad — will send when there\'s signal', 3200);
+    this.renderBadges();
+    this.openList();
+  },
+  async flushQueue() {
+    if (this._flushing || !this.queue.length || !navigator.onLine) return;
+    this._flushing = true;
+    try {
+      for (const q of this.queue.slice()) {
+        try {
+          const res = await apiFetch('/api/notices/' + encodeURIComponent(q.noticeId) + '/ack', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(Object.assign({}, q, { offline: Date.now() - Date.parse(q.signedAt) > 2 * 60 * 1000 })) });
+          if (res.ok || res.status === 404 || res.status === 410) {
+            const d = await res.json().catch(() => ({}));
+            if (d && d.notice) { const i = this.list.findIndex(x => x.id === d.notice.id); if (i >= 0) this.list[i] = d.notice; }
+            this.queue = this.queue.filter(x => x !== q);
+          } else if (res.status === 400) {
+            this.queue = this.queue.filter(x => x !== q); // malformed — retrying won't help
+          }
+        } catch (e) { break; } // network dropped — try again later
+      }
+      await DB.put('kv', this.queue, 'noticeAckQueue');
+      await DB.put('kv', this.list, 'notices');
+    } finally { this._flushing = false; }
+  },
+
+  /* ---------- documents ---------- */
+  async fileBytes(n, f, allowNet) {
+    const key = 'ntf:' + n.id + ':' + f.fid;
+    try { const c = await DB.get('kv', key); if (c) return c; } catch (e) {}
+    if (!allowNet) return null;
+    const res = await apiFetch('/api/notices/' + encodeURIComponent(n.id) + '/file/' + encodeURIComponent(f.fid), { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const buf = await res.arrayBuffer();
+    try { await DB.put('kv', buf, key); } catch (e) {}
+    return buf;
+  },
+  async prefetchFiles() {
+    for (const n of this.list) for (const f of n.files) { try { await this.fileBytes(n, f, true); } catch (e) { return; } }
+  },
+  async loadPdfJs() {
+    if (window.pdfjsLib) return window.pdfjsLib;
+    if (!this._pdfjs) this._pdfjs = new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = 'pdfjs.min.js';
+      s.onload = () => { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdfjs.worker.min.js'; res(window.pdfjsLib); } catch (e) { rej(e); } };
+      s.onerror = () => { this._pdfjs = null; rej(new Error('viewer not available offline yet')); };
+      document.head.appendChild(s);
+    });
+    return this._pdfjs;
+  },
+  async renderFile(n, f) {
+    const box = $('ntp-' + f.fid); if (!box) return;
+    let buf;
+    try { buf = await this.fileBytes(n, f, true); }
+    catch (e) { box.innerHTML = '<div class="nt-load">Couldn\'t download this document — connect to the internet once and try again.</div>'; return; }
+    if (this.cur !== n) return;
+    if (f.mime !== 'application/pdf') {
+      const url = URL.createObjectURL(new Blob([buf], { type: f.mime })); this._blobUrls.push(url);
+      box.innerHTML = '<img src="' + url + '" alt="' + esc(f.name) + '">'; return;
+    }
+    try {
+      const pdfjs = await this.loadPdfJs();
+      const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
+      if (this.cur !== n) return;
+      box.innerHTML = '';
+      const w = Math.max(320, box.clientWidth - 16), dpr = Math.min(window.devicePixelRatio || 1, 2);
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const vp1 = page.getViewport({ scale: 1 });
+        const vp = page.getViewport({ scale: (w / vp1.width) * dpr });
+        const c = document.createElement('canvas');
+        c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+        box.appendChild(c);
+        await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        if (this.cur !== n) return;
+      }
+    } catch (e) {
+      // Fallback: the iPad's own PDF viewer
+      const url = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' })); this._blobUrls.push(url);
+      box.innerHTML = '<iframe src="' + url + '" title="' + esc(f.name) + '" style="width:100%;height:70vh;border:none;background:#fff;"></iframe>';
+    }
+  },
+  async fullscreen(fid) {
+    const n = this.cur; const f = n && n.files.find(x => x.fid === fid); if (!f) return;
+    try {
+      const buf = await this.fileBytes(n, f, true);
+      const url = URL.createObjectURL(new Blob([buf], { type: f.mime }));
+      showPdfOverlay(url, f.name);
+    } catch (e) { toast('Couldn\'t open — connect to the internet once to download it'); }
+  },
+  _revokeBlobs() { this._blobUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch (e) {} }); this._blobUrls = []; },
+};
+
+
+/* Notices start once settings (device token) are loaded, so the first fetch is authenticated */
+Promise.resolve(App.init()).catch(e => console.error(e)).finally(() => Notices.init());
 jBoot().catch(console.error);
 calImportDrafts().catch(() => {});
 

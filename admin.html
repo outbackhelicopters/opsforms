@@ -119,6 +119,30 @@ input:focus,select:focus{border-color:var(--acc);}
 .ac .ty{font-size:12.5px;color:var(--mut);margin-top:2px;}
 @media(max-width:900px){.cal{grid-template-columns:repeat(2,1fr);}.cal-day{min-height:auto;border-bottom:1px solid var(--line);}.content{padding:20px;}}
 
+/* ---------- NOTICES ---------- */
+.nt-row{cursor:pointer;}
+.nt-row:hover td{background:rgba(127,127,127,.05);}
+.nt-type{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:3px 8px;border-radius:20px;background:#EEF1F8;color:var(--acc);white-space:nowrap;}
+.nt-type.t-alert,.nt-type.t-notice{background:#FBEAEA;color:var(--bad);}
+.nt-type.t-toolbox{background:#FFF3E3;color:#B4610A;}
+.nt-bar{height:6px;border-radius:4px;background:var(--line);overflow:hidden;width:110px;margin-top:5px;}
+.nt-bar>span{display:block;height:100%;background:var(--ok);}
+.nt-withdrawn td{opacity:.5;}
+.nt-files{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px;}
+.nt-file{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:7px 11px;border:1px solid var(--line);border-radius:6px;color:var(--acc);text-decoration:none;font-weight:600;background:var(--card);}
+.nt-file:hover{border-color:var(--acc);}
+.nt-sig{height:38px;max-width:150px;background:#fff;border:1px solid var(--line);border-radius:4px;}
+.modal.xwide{max-width:760px;}
+.nt-chk{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 14px;margin-top:8px;}
+.nt-chk label{display:flex;align-items:center;gap:7px;font-size:13px;}
+.nt-chk input{width:auto;}
+.nt-radio{display:flex;gap:18px;margin-top:6px;font-size:13px;}
+.nt-radio label{display:flex;align-items:center;gap:6px;}
+.nt-radio input{width:auto;}
+.nt-pick{font-size:12.5px;color:var(--mut);margin-top:6px;line-height:1.7;}
+.nav-pip{display:none;margin-left:6px;background:var(--bad);color:#fff;font-size:10.5px;font-weight:700;border-radius:9px;padding:1px 6px;vertical-align:1px;}
+.nav-pip.show{display:inline-block;}
+
 /* ---------- CANCELLED JOBS ---------- */
 .job.cancelled{opacity:.45;}
 .job.cancelled .jt{text-decoration:line-through;}
@@ -253,6 +277,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
       <button class="nav-btn" onclick="location.href='flight-ops.html'" style="color:var(--mut);">‹ Home</button>
       <button class="nav-btn active" data-v="dash" onclick="nav(this)">Today</button>
       <button class="nav-btn" data-v="paper" onclick="nav(this)">Paperwork</button>
+      <button class="nav-btn" data-v="notices" onclick="nav(this)">Notices<span class="nav-pip" id="nt-pip"></span></button>
       <button class="nav-btn" data-v="fleet" onclick="nav(this)">Fleet</button>
       <button class="nav-btn" data-v="pilots" onclick="nav(this)">Pilots</button>
       <button class="nav-btn" data-v="clients" onclick="nav(this)">Clients</button>
@@ -309,6 +334,22 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
       </div>
       <div class="card"><div id="paper-list"><div class="empty">Loading…</div></div></div>
       <p class="st" id="pw-count"></p>
+    </section>
+
+    <!-- NOTICES & DOCUMENTS -->
+    <section class="view" id="v-notices">
+      <div class="pg-h"><div class="pg-title">Notices &amp; Documents</div>
+        <select id="nt-filter" onchange="renderNotices()" aria-label="Show">
+          <option value="active">Active</option>
+          <option value="outstanding">Still waiting on signatures</option>
+          <option value="withdrawn">Withdrawn</option>
+          <option value="all">All</option>
+        </select>
+        <button class="btn btn-l btn-sm" onclick="loadNotices(true)">Refresh</button>
+        <button class="btn btn-p" onclick="openIssueNotice()">Issue new notice</button>
+      </div>
+      <div class="card"><div id="nt-list"><div class="empty">Loading…</div></div></div>
+      <p class="st">Safety notices, alerts, toolbox meeting notes, forms and procedures. Pilots see them on the iPad under <b>Notices &amp; Documents</b>, read them and sign to acknowledge. Each signature is recorded with the pilot's name and the date and time. An up-to-date <b>Acknowledgement Register.pdf</b> is saved next to the documents in OneDrive (<i>Notices &amp; Documents</i> folder) every time someone signs.</p>
     </section>
 
     <!-- FLEET -->
@@ -428,6 +469,52 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     <div class="modal-actions">
       <button class="btn btn-l" onclick="closeModal('m-signoff')">Cancel</button>
       <button class="btn btn-p" onclick="submitSignOff()">Confirm sign-off</button>
+    </div>
+  </div>
+</div>
+
+<!-- ISSUE NOTICE MODAL -->
+<div class="modal-bg" id="m-notice">
+  <div class="modal wide">
+    <h3>Issue a notice or document</h3>
+    <div class="sub">Pilots will see it on the iPad and sign to say they've read it.</div>
+    <div style="display:flex;gap:10px">
+      <div style="flex:1.2"><label class="lbl">Type</label><select id="nn-type"></select></div>
+      <div style="flex:1"><label class="lbl">File no. (optional)</label><input type="text" id="nn-fileno" placeholder="e.g. SN 06.11.2026"></div>
+    </div>
+    <label class="lbl">Title</label><input type="text" id="nn-title" placeholder="e.g. Public Health Alert – Leptospirosis">
+    <div style="display:flex;gap:10px">
+      <div style="flex:1"><label class="lbl">Issue date</label><input type="date" id="nn-date"></div>
+      <div style="flex:2"></div>
+    </div>
+    <label class="lbl">Short summary for pilots (optional)</label>
+    <textarea id="nn-summary" rows="3" style="width:100%;font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:6px;resize:vertical;background:inherit;color:inherit" placeholder="One or two lines on what this is about and what pilots need to do"></textarea>
+    <label class="lbl">Documents (PDF, JPG or PNG; you can add several)</label>
+    <input type="file" id="nn-files" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" multiple onchange="noticeFilesPicked()">
+    <div class="nt-pick" id="nn-filelist"></div>
+    <label class="lbl">Who has to sign</label>
+    <div class="nt-radio">
+      <label><input type="radio" name="nn-who" value="all" checked onchange="noticeWhoChanged()"> All pilots</label>
+      <label><input type="radio" name="nn-who" value="selected" onchange="noticeWhoChanged()"> Selected pilots</label>
+    </div>
+    <div class="nt-chk" id="nn-pilots" style="display:none"></div>
+    <div class="m-err" id="nn-err"></div>
+    <div class="modal-actions">
+      <button class="btn btn-l" onclick="closeModal('m-notice')">Cancel</button>
+      <button class="btn btn-p" id="nn-save" onclick="issueNotice()">Issue to pilots</button>
+    </div>
+  </div>
+</div>
+
+<!-- NOTICE DETAIL MODAL -->
+<div class="modal-bg" id="m-ntview">
+  <div class="modal xwide">
+    <div id="nv-body"></div>
+    <div class="m-err" id="nv-err"></div>
+    <div class="modal-actions">
+      <button class="btn btn-d" id="nv-withdraw" onclick="withdrawNotice()">Withdraw</button>
+      <button class="btn btn-l" onclick="closeModal('m-ntview')">Close</button>
+      <button class="btn btn-p" onclick="openNoticeRegister()">Acknowledgement register (PDF)</button>
     </div>
   </div>
 </div>
@@ -568,6 +655,7 @@ async function enter(user){
   renderStatic();
   loadCalendar();
   loadPaper();
+  loadNotices();
   if (user.role !== 'office') loadUsers();
 }
 function openOnboarding() {
@@ -932,6 +1020,140 @@ function nav(btn){
   btn.classList.add('active');
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   el('v-'+btn.dataset.v).classList.add('active');
+  if (btn.dataset.v === 'notices') loadNotices();
+}
+
+
+/* ---------- NOTICES & DOCUMENTS ---------- */
+let NOTICES = [], NOTICE_TYPES = [], _ntOpen = null;
+async function loadNotices(force) {
+  try {
+    const d = await api('/api/notices?all=1' + (force ? '&refresh=1' : ''));
+    NOTICES = d.notices || []; NOTICE_TYPES = d.types || [];
+    renderNotices();
+  } catch (e) { if (el('nt-list')) el('nt-list').innerHTML = `<div class="empty">Couldn't load notices — ${esc(e.message)}</div>`; }
+}
+function ntTypeClass(t) { return t === 'Safety Alert' ? 't-alert' : t === 'Safety Notice' ? 't-notice' : t === 'Toolbox Meeting' ? 't-toolbox' : ''; }
+function ntDate(iso) { if (!iso) return ''; const d = new Date(iso); return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }); }
+function ntYmd(s) { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }); }
+function renderNotices() {
+  const box = el('nt-list'); if (!box) return;
+  const f = el('nt-filter').value;
+  const waiting = NOTICES.filter(n => n.status !== 'withdrawn' && n.outstanding.length).length;
+  const pip = el('nt-pip'); pip.textContent = waiting; pip.classList.toggle('show', waiting > 0);
+  const list = NOTICES.filter(n => f === 'all' ? true : f === 'withdrawn' ? n.status === 'withdrawn'
+    : f === 'outstanding' ? (n.status !== 'withdrawn' && n.outstanding.length) : n.status !== 'withdrawn');
+  if (!list.length) { box.innerHTML = `<div class="empty">${f === 'active' ? 'Nothing issued yet — click <b>Issue new notice</b> to add your first one.' : 'Nothing to show.'}</div>`; return; }
+  box.innerHTML = `<table><thead><tr><th>Type</th><th>File no.</th><th>Title</th><th>Issued</th><th>Signed</th></tr></thead><tbody>` +
+    list.map(n => {
+      const req = n.required.length, done = req - n.outstanding.length;
+      const pct = req ? Math.round(done / req * 100) : 100;
+      return `<tr class="nt-row${n.status === 'withdrawn' ? ' nt-withdrawn' : ''}" onclick="openNoticeView('${esc(n.id)}')">
+        <td><span class="nt-type ${ntTypeClass(n.type)}">${esc(n.type)}</span></td>
+        <td style="white-space:nowrap">${esc(n.fileNo || '—')}</td>
+        <td><b>${esc(n.title)}</b>${n.status === 'withdrawn' ? ' <span class="st">(withdrawn)</span>' : ''}</td>
+        <td class="st" style="white-space:nowrap">${esc(ntYmd(n.issueDate))}</td>
+        <td style="white-space:nowrap"><span class="dot ${done === req ? 'd-ok' : done ? 'd-warn' : 'd-bad'}"></span>${done} of ${req}<div class="nt-bar"><span style="width:${pct}%"></span></div></td>
+      </tr>`;
+    }).join('') + '</tbody></table>';
+}
+function openIssueNotice() {
+  el('nn-type').innerHTML = (NOTICE_TYPES.length ? NOTICE_TYPES : ['Safety Notice', 'Safety Alert', 'Toolbox Meeting', 'Form', 'Procedure', 'Other'])
+    .map(t => `<option>${esc(t)}</option>`).join('');
+  el('nn-fileno').value = ''; el('nn-title').value = ''; el('nn-summary').value = '';
+  el('nn-date').value = localYmd(new Date());
+  el('nn-files').value = ''; el('nn-filelist').textContent = '';
+  document.querySelector('input[name=nn-who][value=all]').checked = true;
+  el('nn-pilots').innerHTML = (CFG.pilots || []).map(p => `<label><input type="checkbox" value="${esc(p.name)}"> ${esc(p.name)}</label>`).join('') || '<span class="st">No pilots on file — add them on the Pilots tab.</span>';
+  noticeWhoChanged();
+  el('nn-err').textContent = ''; el('nn-save').disabled = false; el('nn-save').textContent = 'Issue to pilots';
+  openModal('m-notice');
+}
+function noticeWhoChanged() {
+  const sel = document.querySelector('input[name=nn-who]:checked').value === 'selected';
+  el('nn-pilots').style.display = sel ? '' : 'none';
+}
+function noticeFilesPicked() {
+  const files = [...el('nn-files').files];
+  el('nn-filelist').innerHTML = files.map(f => `📄 ${esc(f.name)} <span class="st">(${(f.size / 1024 / 1024).toFixed(1)} MB)</span>`).join('<br>');
+  // First file name is usually the notice itself — pre-fill the title if still blank.
+  if (files[0] && !el('nn-title').value.trim()) el('nn-title').value = files[0].name.replace(/\.[a-z0-9]+$/i, '').replace(/[_]+/g, ' ');
+}
+function readAsDataUrl(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Could not read ' + file.name)); r.readAsDataURL(file); });
+}
+async function issueNotice() {
+  el('nn-err').textContent = '';
+  const files = [...el('nn-files').files];
+  const title = el('nn-title').value.trim();
+  if (!title) return el('nn-err').textContent = 'Title is required';
+  if (!el('nn-date').value) return el('nn-err').textContent = 'Issue date is required';
+  if (!files.length) return el('nn-err').textContent = 'Attach at least one document';
+  const bad = files.find(f => !/\.(pdf|jpe?g|png)$/i.test(f.name));
+  if (bad) return el('nn-err').textContent = `${bad.name} isn't a PDF, JPG or PNG — save Word documents as PDF first`;
+  if (files.some(f => f.size > 10 * 1024 * 1024)) return el('nn-err').textContent = 'Each file must be under 10 MB';
+  if (files.reduce((a, f) => a + f.size, 0) > 14 * 1024 * 1024) return el('nn-err').textContent = 'Attachments must be under 14 MB in total';
+  const requiredMode = document.querySelector('input[name=nn-who]:checked').value;
+  const required = [...el('nn-pilots').querySelectorAll('input:checked')].map(i => i.value);
+  if (requiredMode === 'selected' && !required.length) return el('nn-err').textContent = 'Tick at least one pilot';
+  const btn = el('nn-save'); btn.disabled = true; btn.textContent = 'Uploading…';
+  try {
+    const payload = {
+      type: el('nn-type').value, fileNo: el('nn-fileno').value.trim(), title,
+      issueDate: el('nn-date').value, summary: el('nn-summary').value.trim(), requiredMode, required,
+      files: await Promise.all(files.map(async f => ({ name: f.name, dataUrl: await readAsDataUrl(f) }))),
+    };
+    await api('/api/notices', { method: 'POST', body: JSON.stringify(payload) });
+    closeModal('m-notice');
+    el('nt-filter').value = 'active';
+    await loadNotices(true);
+    toast('Issued — pilots will see it next time the iPad is online');
+  } catch (e) { el('nn-err').textContent = e.message; btn.disabled = false; btn.textContent = 'Issue to pilots'; }
+}
+async function openNoticeView(id) {
+  const n = NOTICES.find(x => x.id === id); if (!n) return;
+  _ntOpen = n;
+  el('nv-err').textContent = '';
+  el('nv-withdraw').style.display = (n.status !== 'withdrawn' && ME && (ME.role === 'admin' || ME.role === 'provider')) ? '' : 'none';
+  const head = `<span class="nt-type ${ntTypeClass(n.type)}">${esc(n.type)}</span>
+    <h3 style="margin-top:10px">${esc(n.title)}</h3>
+    <div class="sub">${n.fileNo ? esc(n.fileNo) + ' · ' : ''}Issued ${esc(ntYmd(n.issueDate))}${n.issuedBy ? ' by ' + esc(n.issuedBy) : ''}${n.status === 'withdrawn' ? ` · <b style="color:var(--bad)">Withdrawn ${esc(ntDate(n.withdrawnAt))}</b>` : ''}</div>
+    ${n.summary ? `<div style="font-size:13.5px;line-height:1.55;margin:8px 0">${esc(n.summary)}</div>` : ''}
+    <div class="nt-files">${n.files.map(f => `<a class="nt-file" href="/api/notices/${encodeURIComponent(n.id)}/file/${encodeURIComponent(f.fid)}" target="_blank" rel="noopener">📄 ${esc(f.name)}</a>`).join('')}</div>`;
+  el('nv-body').innerHTML = head + `<div class="empty">Loading signatures…</div>`;
+  openModal('m-ntview');
+  let acks = [];
+  try { acks = (await api(`/api/notices/${encodeURIComponent(n.id)}/acks`)).acks || []; }
+  catch (e) { el('nv-err').textContent = 'Couldn’t load signatures — ' + e.message; }
+  if (_ntOpen !== n) return;
+  const byName = new Map(acks.map(a => [a.pilot.trim().toLowerCase(), a]));
+  const rows = n.required.map(nm => ({ name: nm, a: byName.get(nm.toLowerCase()) }));
+  acks.forEach(a => { if (!n.required.some(nm => nm.toLowerCase() === a.pilot.trim().toLowerCase())) rows.push({ name: a.pilot, a }); });
+  rows.sort((x, y) => (!!y.a - !!x.a) || (x.a && y.a ? String(x.a.signedAt).localeCompare(String(y.a.signedAt)) : 0));
+  const done = rows.filter(r => r.a).length;
+  el('nv-body').innerHTML = head + `
+    <div class="card" style="margin:14px 0 0">
+      <div class="card-h"><h3>Acknowledged — ${done} of ${n.required.length}</h3></div>
+      ${rows.length ? `<table><thead><tr><th>Pilot</th><th>Read &amp; signed</th><th>Signature</th></tr></thead><tbody>` +
+        rows.map(r => `<tr><td><b>${esc(r.name)}</b></td>
+          <td>${r.a ? `<span class="dot d-ok"></span>${esc(ntDate(r.a.signedAt))}${r.a.offline ? '<div class="st">signed offline · synced ' + esc(ntDate(r.a.receivedAt)) + '</div>' : ''}` : '<span class="dot d-bad"></span><span style="color:var(--bad);font-weight:600">Not signed yet</span>'}</td>
+          <td>${r.a && r.a.sigDataUrl ? `<img class="nt-sig" src="${esc(r.a.sigDataUrl)}" alt="Signature of ${esc(r.name)}">` : ''}</td></tr>`).join('') + '</tbody></table>'
+        : '<div class="empty">No pilots required.</div>'}
+    </div>`;
+}
+function openNoticeRegister() {
+  if (!_ntOpen) return;
+  window.open(`/api/notices/${encodeURIComponent(_ntOpen.id)}/register.pdf`, '_blank', 'noopener');
+}
+async function withdrawNotice() {
+  if (!_ntOpen) return;
+  if (!confirm(`Withdraw "${_ntOpen.title}"?\n\nIt will disappear from the pilot iPads. All files and signatures are kept in the records.`)) return;
+  try {
+    await api(`/api/notices/${encodeURIComponent(_ntOpen.id)}/withdraw`, { method: 'POST', body: '{}' });
+    closeModal('m-ntview');
+    await loadNotices(true);
+    toast('Notice withdrawn');
+  } catch (e) { el('nv-err').textContent = e.message; }
 }
 
 /* ---------- STATIC LISTS (config-driven) ---------- */

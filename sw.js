@@ -7,14 +7,16 @@
    Bump CACHE_NAME on every deploy to purge stale asset cache.
    ============================================================ */
 
-const CACHE_NAME = 'heliops-v62';
+const CACHE_NAME = 'heliops-v63';
 
 /* Files to pre-cache on install (assets only — HTML is network-first) */
 const PRECACHE = [
   './logo.png',
   './icon-180.png',
   './icon-192.png',
-  './icon-512.png'
+  './icon-512.png',
+  './pdfjs.min.js',
+  './pdfjs.worker.min.js'
 ];
 
 /* URL patterns that should always be served network-first */

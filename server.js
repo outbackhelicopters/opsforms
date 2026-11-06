@@ -738,6 +738,405 @@ app.post(['/setup/scan-aircraft', '/api/setup/scan-aircraft'], rateLimit, requir
   }
 });
 
+/* ── Notices & Documents (safety notices, alerts, toolbox notes, forms) ──
+   Office issues a document (one or more PDFs/images) from the admin app;
+   every required pilot reads it on the iPad and signs to acknowledge.
+
+   Storage (same OneDrive-or-local layering as everything else):
+     _system/notices/index.json        — the list of notices + who has signed (no signature images)
+     _system/notices/<id>-acks.json    — full acknowledgement records incl. drawn signatures
+     <folder>/Notices & Documents/<date fileNo - title>/
+                                        — the original files + "Acknowledgement Register.pdf",
+                                          re-generated after every signature so the office
+                                          always has a current human-readable record in OneDrive.
+   Acknowledgements are append-only: they're never edited or deleted, and a
+   withdrawn notice keeps its full history. Every issue / acknowledgement /
+   withdrawal also goes to the audit log. */
+const NOTICE_TYPES = ['Safety Notice', 'Safety Alert', 'Toolbox Meeting', 'Form', 'Procedure', 'Other'];
+const NOTICES_LOCAL_DIR = path.join(__dirname, '_notices.local');
+const NOTICE_MAX_FILE_BYTES  = 10 * 1024 * 1024;
+const NOTICE_MAX_TOTAL_BYTES = 14 * 1024 * 1024; // keeps the base64 JSON body under express's 20mb limit
+const NOTICE_MIME = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png' };
+
+function noticeSafeName(s, max) {
+  return String(s || '').replace(/[\\/:*?"<>|#%{}~&]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max || 80) || 'Document';
+}
+function noticeLocalPath(rel) {
+  const p = path.join(NOTICES_LOCAL_DIR, rel);
+  if (!p.startsWith(NOTICES_LOCAL_DIR)) throw new Error('Bad path');
+  return p;
+}
+async function noticeGraphPut(rel, body, contentType) {
+  const token = await getGraphToken();
+  const r = await fetch(
+    `https://graph.microsoft.com/v1.0/users/${process.env.OPS_EMAIL}/drive/root:/${encodeURIComponent(BRAND_FOLDER() + '/' + rel)}:/content`,
+    { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': contentType }, body });
+  if (!r.ok) throw new Error(`Save ${rel}: ${r.status} ${await r.text()}`);
+  return r.json();
+}
+async function noticeGraphGet(rel) {
+  const token = await getGraphToken();
+  const r = await fetch(
+    `https://graph.microsoft.com/v1.0/users/${process.env.OPS_EMAIL}/drive/root:/${encodeURIComponent(BRAND_FOLDER() + '/' + rel)}:/content`,
+    { headers: { Authorization: `Bearer ${token}` } });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`Read ${rel}: ${r.status}`);
+  return Buffer.from(await r.arrayBuffer());
+}
+const NoticeStore = {
+  async readJson(rel, fallback) {
+    if (hasGraphCreds()) {
+      const token = await getGraphToken();
+      const d = await getOneDriveJson(token, `${BRAND_FOLDER()}/${rel}`);
+      return d == null ? fallback : d;
+    }
+    try { return JSON.parse(fs.readFileSync(noticeLocalPath(rel), 'utf8')); } catch (_) { return fallback; }
+  },
+  async writeJson(rel, data) {
+    if (hasGraphCreds()) {
+      const token = await getGraphToken();
+      return putOneDriveJson(token, `${BRAND_FOLDER()}/${rel}`, data);
+    }
+    const p = noticeLocalPath(rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, JSON.stringify(data, null, 2));
+  },
+  async writeBin(rel, buf, mime) {
+    if (hasGraphCreds()) { await noticeGraphPut(rel, buf, mime); return; }
+    const p = noticeLocalPath(rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, buf);
+  },
+  async readBin(rel) {
+    if (hasGraphCreds()) return noticeGraphGet(rel);
+    try { return fs.readFileSync(noticeLocalPath(rel)); } catch (_) { return null; }
+  },
+};
+
+/* One write at a time — two pilots signing at the same moment on two iPads
+   must not overwrite each other's acknowledgement (single instance app). */
+let _noticeLock = Promise.resolve();
+function withNoticeLock(fn) {
+  const p = _noticeLock.then(fn, fn);
+  _noticeLock = p.catch(() => {});
+  return p;
+}
+let _noticeCache = null, _noticeCacheAt = 0;
+async function loadNotices(force) {
+  if (!force && _noticeCache && Date.now() - _noticeCacheAt < 30 * 1000) return _noticeCache;
+  const list = await NoticeStore.readJson('_system/notices/index.json', []);
+  _noticeCache = Array.isArray(list) ? list : [];
+  _noticeCacheAt = Date.now();
+  return _noticeCache;
+}
+async function saveNotices(list) {
+  await NoticeStore.writeJson('_system/notices/index.json', list);
+  _noticeCache = list; _noticeCacheAt = Date.now();
+}
+/* Who has to sign. "All pilots" is evaluated live against the current
+   roster, so a pilot who joins later also sees current notices to sign. */
+function noticeRequiredPilots(n) {
+  const roster = (LIVE_OPS.pilots || []).map(p => p && p.name).filter(Boolean);
+  const base = n.requiredMode === 'selected' ? (n.required || []) : roster;
+  const seen = new Set(), out = [];
+  base.forEach(nm => { const k = String(nm).trim().toLowerCase(); if (k && !seen.has(k)) { seen.add(k); out.push(String(nm).trim()); } });
+  return out;
+}
+function noticeView(n) {
+  const required = noticeRequiredPilots(n);
+  const signed = new Set((n.acks || []).map(a => a.pilot.trim().toLowerCase()));
+  return {
+    id: n.id, type: n.type, fileNo: n.fileNo, title: n.title, summary: n.summary,
+    issueDate: n.issueDate, issuedAt: n.issuedAt, issuedBy: n.issuedBy ? n.issuedBy.name : '',
+    status: n.status, withdrawnAt: n.withdrawnAt || null,
+    requiredMode: n.requiredMode, required,
+    outstanding: required.filter(nm => !signed.has(nm.toLowerCase())),
+    files: (n.files || []).map(f => ({ fid: f.fid, name: f.name, mime: f.mime, size: f.size })),
+    acks: (n.acks || []).map(a => ({ pilot: a.pilot, signedAt: a.signedAt, receivedAt: a.receivedAt })),
+  };
+}
+async function requireNoticeIssuer(req, res, next) {
+  try {
+    const u = await authApi.sessionUser(req);
+    if (u && ['admin', 'office', 'provider'].includes(u.role)) { req._noticeUser = u; return next(); }
+    return res.status(401).json({ ok: false, error: 'Office sign-in required' });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+}
+async function requireNoticeAdmin(req, res, next) {
+  try {
+    const u = await authApi.sessionUser(req);
+    if (u && (u.role === 'admin' || u.role === 'provider')) { req._noticeUser = u; return next(); }
+    return res.status(403).json({ ok: false, error: 'Only an admin can withdraw a notice' });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+}
+const whoOf = u => u ? { name: u.name, email: u.email, role: u.role } : null;
+
+/* Acknowledgement register PDF — the "Acknowledged by" record for a notice. */
+function buildNoticeRegisterPdf(n, fullAcks) {
+  return new Promise((resolve, reject) => {
+    try {
+      const doc = new PDFDocument({ margin: 50, size: 'A4', bufferPages: true });
+      const chunks = [];
+      doc.on('data', c => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      const navy = '#18224A', orange = '#E8720C', mut = '#6B7080';
+      let textX = 50;
+      try {
+        if (_brandLogoBuf) { doc.image(_brandLogoBuf, 50, 45, { height: 48, width: 48 }); textX = 108; }
+        else if (fs.existsSync(path.join(STATIC_DIR, 'logo.png'))) { doc.image(path.join(STATIC_DIR, 'logo.png'), 50, 45, { height: 48, width: 48 }); textX = 108; }
+      } catch (_) {}
+      doc.fillColor(navy).font('Helvetica-Bold').fontSize(13).text(BRAND.companyName || '', textX, 50, { width: 440 });
+      doc.fillColor(orange).fontSize(11).text('ACKNOWLEDGEMENT REGISTER', textX, 68);
+      doc.moveDown(2.2);
+      const kv = (k, v) => {
+        const y = doc.y;
+        doc.font('Helvetica-Bold').fontSize(9.5).fillColor(mut).text(k.toUpperCase(), 50, y, { width: 110 });
+        doc.font('Helvetica').fontSize(10.5).fillColor('#1A1D28').text(v || '—', 165, y, { width: 380 });
+        doc.moveDown(0.35);
+      };
+      doc.x = 50;
+      kv('Document type', n.type);
+      kv('File no.', n.fileNo);
+      kv('Title', n.title);
+      kv('Issue date', n.issueDate);
+      kv('Issued by', n.issuedBy ? n.issuedBy.name : '');
+      kv('Attachments', (n.files || []).map(f => f.name).join('\n'));
+      if (n.status === 'withdrawn') kv('Status', 'WITHDRAWN ' + (n.withdrawnAt ? acstFull(n.withdrawnAt) : ''));
+      const req = noticeRequiredPilots(n);
+      const byPilot = new Map((fullAcks || []).map(a => [a.pilot.trim().toLowerCase(), a]));
+      const signedCount = req.filter(nm => byPilot.has(nm.toLowerCase())).length;
+      kv('Signed', `${signedCount} of ${req.length} required`);
+      doc.moveDown(0.8);
+      // Table header
+      const cols = { name: 50, when: 210, sig: 360 };
+      const drawHeader = () => {
+        const y = doc.y;
+        doc.rect(50, y, 495, 20).fill(navy);
+        doc.fillColor('#fff').font('Helvetica-Bold').fontSize(9.5);
+        doc.text('Pilot', cols.name + 6, y + 6); doc.text('Read & acknowledged (ACST)', cols.when + 6, y + 6); doc.text('Signature', cols.sig + 6, y + 6);
+        doc.y = y + 20;
+      };
+      drawHeader();
+      // Required pilots first (signed or not), then anyone else who signed.
+      const rows = req.map(nm => ({ name: nm, ack: byPilot.get(nm.toLowerCase()) }));
+      (fullAcks || []).forEach(a => { if (!req.some(nm => nm.toLowerCase() === a.pilot.trim().toLowerCase())) rows.push({ name: a.pilot, ack: a }); });
+      // Signed first (in the order they signed), then everyone still outstanding.
+      rows.sort((x, y) => (!!y.ack - !!x.ack) || (x.ack && y.ack ? String(x.ack.signedAt).localeCompare(String(y.ack.signedAt)) : 0));
+      rows.forEach((r, i) => {
+        const h = r.ack ? 46 : 26;
+        if (doc.y + h > 770) { doc.addPage(); doc.y = 50; drawHeader(); }
+        const y = doc.y;
+        if (i % 2) doc.rect(50, y, 495, h).fill('#F5F4F1');
+        doc.rect(50, y, 495, h).lineWidth(0.5).stroke('#E4E3DE');
+        doc.fillColor('#1A1D28').font('Helvetica-Bold').fontSize(10.5).text(r.name, cols.name + 6, y + (r.ack ? 9 : 8), { width: 150, lineBreak: false, ellipsis: true });
+        if (r.ack) {
+          doc.font('Helvetica').fontSize(10).fillColor('#16753A').text(acstFull(r.ack.signedAt), cols.when + 6, y + 9, { width: 145 });
+          if (r.ack.offline) doc.fontSize(8).fillColor(mut).text('signed offline, synced ' + acstFull(r.ack.receivedAt), cols.when + 6, y + 23, { width: 145 });
+          try {
+            const raw = String(r.ack.sigDataUrl || '').split(',')[1];
+            if (raw) doc.image(Buffer.from(raw, 'base64'), cols.sig + 6, y + 4, { fit: [170, h - 8] });
+          } catch (_) {}
+        } else {
+          doc.font('Helvetica-Bold').fontSize(10).fillColor('#BC2018').text('NOT YET SIGNED', cols.when + 6, y + 8);
+        }
+        doc.y = y + h;
+      });
+      doc.moveDown(1.2);
+      doc.font('Helvetica').fontSize(8.5).fillColor(mut).text(
+        'Each pilot opened the document(s) above on the company flight-ops app, confirmed "I have read and understood this document" ' +
+        'and signed by hand on the device. Signature images and timestamps are stored unaltered in the company records.', 50, doc.y, { width: 495 });
+      const range = doc.bufferedPageRange();
+      for (let i = range.start; i < range.start + range.count; i++) {
+        doc.switchToPage(i);
+        doc.page.margins.bottom = 0; // footer sits below the normal margin — without this pdfkit spills it onto a blank extra page
+        doc.font('Helvetica').fontSize(8).fillColor(mut)
+          .text(`${n.fileNo || ''}  ·  Generated ${acstFull(Date.now())}  ·  Page ${i + 1} of ${range.count}`, 50, 800, { width: 495, align: 'center', lineBreak: false });
+      }
+      doc.end();
+    } catch (e) { reject(e); }
+  });
+}
+async function refreshNoticeRegister(n) {
+  try {
+    const acks = await NoticeStore.readJson(`_system/notices/${n.id}-acks.json`, []);
+    const pdf = await buildNoticeRegisterPdf(n, acks);
+    await NoticeStore.writeBin(`${n.folder}/Acknowledgement Register.pdf`, pdf, 'application/pdf');
+  } catch (e) { console.error('notice register refresh failed (non-fatal):', e.message); }
+}
+
+/* List — pilots (device token) and office (session). Pilots only get active
+   notices; the office can ask for withdrawn ones too with ?all=1. */
+app.get(['/notices', '/api/notices'], requireDevice, async (req, res) => {
+  try {
+    const list = await loadNotices(req.query.refresh === '1');
+    const all = req.query.all === '1';
+    const out = list.filter(n => all || n.status !== 'withdrawn').map(noticeView)
+      .sort((a, b) => String(b.issuedAt).localeCompare(String(a.issuedAt)));
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, notices: out, types: NOTICE_TYPES, pilots: (LIVE_OPS.pilots || []).map(p => p.name) });
+  } catch (e) { console.error('notices list:', e.message); res.status(500).json({ ok: false, error: e.message }); }
+});
+
+/* The actual document file. */
+app.get(['/notices/:id/file/:fid', '/api/notices/:id/file/:fid'], requireDevice, async (req, res) => {
+  try {
+    const n = (await loadNotices()).find(x => x.id === req.params.id);
+    const f = n && (n.files || []).find(x => x.fid === req.params.fid);
+    if (!f) return res.status(404).json({ ok: false, error: 'Not found' });
+    const buf = await NoticeStore.readBin(f.path);
+    if (!buf) return res.status(404).json({ ok: false, error: 'File missing from storage' });
+    res.set('Cache-Control', 'private, no-store');
+    res.set('Content-Disposition', `inline; filename="${noticeSafeName(f.name, 120).replace(/"/g, '')}"`);
+    res.type(f.mime).send(buf);
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+/* Issue a new notice (office). */
+app.post(['/notices', '/api/notices'], rateLimit, requireNoticeIssuer, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const type = NOTICE_TYPES.includes(b.type) ? b.type : 'Other';
+    const title = String(b.title || '').trim().slice(0, 200);
+    const fileNo = String(b.fileNo || '').trim().slice(0, 60);
+    const issueDate = String(b.issueDate || '').trim().slice(0, 10);
+    if (!title) return res.status(400).json({ ok: false, error: 'Title is required' });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) return res.status(400).json({ ok: false, error: 'Issue date is required' });
+    const files = Array.isArray(b.files) ? b.files : [];
+    if (!files.length) return res.status(400).json({ ok: false, error: 'Attach at least one document (PDF or photo)' });
+    const decoded = [];
+    let total = 0;
+    for (const f of files) {
+      const m = /^data:([^;,]+);base64,(.*)$/s.exec(String(f.dataUrl || ''));
+      if (!m || !NOTICE_MIME[m[1]]) return res.status(400).json({ ok: false, error: `${f.name || 'A file'} isn't a PDF, JPG or PNG — save Word documents as PDF first` });
+      const buf = Buffer.from(m[2], 'base64');
+      if (buf.length > NOTICE_MAX_FILE_BYTES) return res.status(400).json({ ok: false, error: `${f.name} is over 10 MB` });
+      total += buf.length;
+      decoded.push({ name: noticeSafeName(f.name, 120), mime: m[1], buf });
+    }
+    if (total > NOTICE_MAX_TOTAL_BYTES) return res.status(400).json({ ok: false, error: 'Attachments are over 14 MB in total' });
+    const requiredMode = b.requiredMode === 'selected' ? 'selected' : 'all';
+    const required = requiredMode === 'selected'
+      ? (Array.isArray(b.required) ? b.required : []).map(s => String(s || '').trim()).filter(Boolean) : [];
+    if (requiredMode === 'selected' && !required.length) return res.status(400).json({ ok: false, error: 'Choose at least one pilot' });
+
+    const id = 'n' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+    const folder = `Notices & Documents/${noticeSafeName(`${issueDate} ${fileNo ? fileNo + ' - ' : ''}${title}`, 110)}`;
+    const used = new Set();
+    const storedFiles = [];
+    for (let i = 0; i < decoded.length; i++) {
+      const d = decoded[i];
+      let fname = d.name.toLowerCase().endsWith(NOTICE_MIME[d.mime]) ? d.name : d.name + NOTICE_MIME[d.mime];
+      while (used.has(fname.toLowerCase())) fname = `${i + 1} ${fname}`;
+      used.add(fname.toLowerCase());
+      const rel = `${folder}/${fname}`;
+      await NoticeStore.writeBin(rel, d.buf, d.mime);
+      storedFiles.push({ fid: 'f' + (i + 1), name: fname, mime: d.mime, size: d.buf.length, path: rel });
+    }
+    const notice = {
+      id, type, fileNo, title, summary: String(b.summary || '').trim().slice(0, 1000), issueDate,
+      issuedAt: new Date().toISOString(), issuedBy: whoOf(req._noticeUser),
+      requiredMode, required, folder, files: storedFiles, status: 'active', acks: [],
+    };
+    await withNoticeLock(async () => {
+      const list = await loadNotices(true);
+      list.push(notice);
+      await saveNotices(list);
+    });
+    await NoticeStore.writeJson(`_system/notices/${id}-acks.json`, []);
+    refreshNoticeRegister(notice); // fire-and-forget: blank register so the OneDrive folder is complete from day one
+    appendAudit({ ts: notice.issuedAt, who: notice.issuedBy, action: 'notice-issued', noticeId: id, fileNo, title, type });
+    res.json({ ok: true, notice: noticeView(notice) });
+  } catch (e) { console.error('notice issue:', e.message); res.status(500).json({ ok: false, error: e.message }); }
+});
+
+/* Pilot acknowledges (reads + signs). Idempotent: a second signature from the
+   same pilot (e.g. a queued offline retry) just returns the first one. */
+app.post(['/notices/:id/ack', '/api/notices/:id/ack'], requireDevice, rateLimit, async (req, res) => {
+  try {
+    const { pilot, sigDataUrl, signedAt, clientAckId, offline } = req.body || {};
+    const name = String(pilot || '').trim().slice(0, 80);
+    if (!name) return res.status(400).json({ ok: false, error: 'Pilot name is required' });
+    if (!sigDataUrl || !/^data:image\/(png|jpeg);base64,/.test(sigDataUrl) || sigDataUrl.length > 600000)
+      return res.status(400).json({ ok: false, error: 'Signature is required' });
+    const now = Date.now();
+    let when = Date.parse(signedAt);
+    if (!Number.isFinite(when) || when > now + 10 * 60 * 1000) when = now; // device clock in the future — use server time
+    const result = await withNoticeLock(async () => {
+      const list = await loadNotices(true);
+      const n = list.find(x => x.id === req.params.id);
+      if (!n) return { status: 404, body: { ok: false, error: 'Notice not found' } };
+      if (n.status === 'withdrawn') return { status: 410, body: { ok: false, error: 'This notice has been withdrawn' } };
+      const already = (n.acks || []).find(a => a.pilot.trim().toLowerCase() === name.toLowerCase());
+      if (already) return { status: 200, body: { ok: true, already: true, notice: noticeView(n) } };
+      if (when < Date.parse(n.issuedAt) - 60 * 1000) when = now;
+      const rec = {
+        ackId: 'a' + now.toString(36) + crypto.randomBytes(3).toString('hex'),
+        clientAckId: String(clientAckId || '').slice(0, 60) || null,
+        pilot: name, signedAt: new Date(when).toISOString(), receivedAt: new Date(now).toISOString(),
+        offline: !!offline, sigDataUrl, ip: req.ip || null,
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 200),
+        statement: 'I have read and understood this document',
+      };
+      const acks = await NoticeStore.readJson(`_system/notices/${n.id}-acks.json`, []);
+      acks.push(rec);
+      await NoticeStore.writeJson(`_system/notices/${n.id}-acks.json`, acks);
+      n.acks = n.acks || [];
+      n.acks.push({ ackId: rec.ackId, pilot: rec.pilot, signedAt: rec.signedAt, receivedAt: rec.receivedAt });
+      await saveNotices(list);
+      return { status: 200, body: { ok: true, notice: noticeView(n) }, n, rec };
+    });
+    if (result.rec) {
+      appendAudit({ ts: result.rec.receivedAt, who: { name: result.rec.pilot, role: 'pilot' }, action: 'notice-acknowledged',
+        noticeId: result.n.id, fileNo: result.n.fileNo, signedAt: result.rec.signedAt });
+      refreshNoticeRegister(result.n);
+    }
+    res.status(result.status).json(result.body);
+  } catch (e) { console.error('notice ack:', e.message); res.status(500).json({ ok: false, error: e.message }); }
+});
+
+/* Full acknowledgements incl. signature images — office only. */
+app.get(['/notices/:id/acks', '/api/notices/:id/acks'], requireNoticeIssuer, async (req, res) => {
+  try {
+    const n = (await loadNotices()).find(x => x.id === req.params.id);
+    if (!n) return res.status(404).json({ ok: false, error: 'Notice not found' });
+    const acks = await NoticeStore.readJson(`_system/notices/${n.id}-acks.json`, []);
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, acks: acks.map(a => ({ pilot: a.pilot, signedAt: a.signedAt, receivedAt: a.receivedAt, offline: a.offline, sigDataUrl: a.sigDataUrl })) });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+/* Acknowledgement register PDF — office only. */
+app.get(['/notices/:id/register.pdf', '/api/notices/:id/register.pdf'], requireNoticeIssuer, async (req, res) => {
+  try {
+    const n = (await loadNotices()).find(x => x.id === req.params.id);
+    if (!n) return res.status(404).json({ ok: false, error: 'Notice not found' });
+    const acks = await NoticeStore.readJson(`_system/notices/${n.id}-acks.json`, []);
+    const pdf = await buildNoticeRegisterPdf(n, acks);
+    res.set('Cache-Control', 'no-store');
+    res.set('Content-Disposition', `inline; filename="${noticeSafeName(`${n.fileNo || n.title} - Acknowledgement Register`, 100).replace(/"/g, '')}.pdf"`);
+    res.type('application/pdf').send(pdf);
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
+/* Withdraw (admin only). Keeps every file and signature — it just stops
+   showing on the iPads. */
+app.post(['/notices/:id/withdraw', '/api/notices/:id/withdraw'], rateLimit, requireNoticeAdmin, async (req, res) => {
+  try {
+    const out = await withNoticeLock(async () => {
+      const list = await loadNotices(true);
+      const n = list.find(x => x.id === req.params.id);
+      if (!n) return null;
+      n.status = 'withdrawn'; n.withdrawnAt = new Date().toISOString(); n.withdrawnBy = whoOf(req._noticeUser);
+      await saveNotices(list);
+      return n;
+    });
+    if (!out) return res.status(404).json({ ok: false, error: 'Notice not found' });
+    appendAudit({ ts: out.withdrawnAt, who: out.withdrawnBy, action: 'notice-withdrawn', noticeId: out.id, fileNo: out.fileNo });
+    refreshNoticeRegister(out);
+    res.json({ ok: true, notice: noticeView(out) });
+  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
+});
+
 app.get(['/brand-logo', '/api/brand-logo'], (_req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=300');
   if (_brandLogoBuf) return res.type('png').send(_brandLogoBuf);

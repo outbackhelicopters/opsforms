@@ -41,3 +41,18 @@ Both components auto-deploy. iPads pick up HTML changes on next online open
    with audit trail (phase 3 — the CASA-responsibility mechanics)
 3. Setup wizard + white-label branding from config + provisioning checklist
    (phase 4 — makes it sellable per-customer; see PLAN-admin-and-commercial.md)
+
+## Notices & Documents (Nov 2026, v63)
+- Admin → **Notices** tab: issue safety notices / alerts / toolbox notes / forms
+  (PDF/JPG/PNG), choose all pilots or selected pilots, see who has signed,
+  download the Acknowledgement Register PDF, withdraw (admin only).
+- Pilot app → **Notices & Documents** home card (red badge) + warning banner on
+  Ops Forms for unsigned Safety Notices/Alerts (reminder only, never blocks).
+  Pilot reads the document (pdf.js viewer, cached for offline), ticks "read and
+  understood", signs. Offline signatures queue and send when back online.
+- Storage: `<ONEDRIVE_FOLDER>/_system/notices/` (index + per-notice acks with
+  signatures) and `<ONEDRIVE_FOLDER>/Notices & Documents/<date fileNo - title>/`
+  (original files + Acknowledgement Register.pdf, refreshed on every signature).
+  Issue / acknowledge / withdraw also go to the audit log.
+- `pdfjs.min.js` + `pdfjs.worker.min.js` (pdf.js 3.11.174 legacy build) live at
+  the repo root and are precached by sw.js.

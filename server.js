@@ -1597,6 +1597,52 @@ app.post(['/job-number/next', '/api/job-number/next'], requireDevice, rateLimit,
   }
 });
 
+/* ── GET /api/job-history[?pilot=Name] ───────────────────────
+   Job Advice Sheets the office has actually received, so a pilot can
+   see their previous sheets and last job sheet number on ANY iPad —
+   even after the app is refreshed, reinstalled or the iPad's local
+   storage is cleared (the on-device History only ever knew about
+   sheets submitted from that one iPad). Light fields only: no
+   signatures. Also returns the last number issued per pilot code. */
+app.get(['/job-history', '/api/job-history'], requireDevice, rateLimit, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    let all, counters = {};
+    if (hasGraphCreds()) {
+      const now = Date.now();
+      if (_jobsCache && now - _jobsCacheAt < CACHE_TTL) all = _jobsCache;
+      else {
+        const token = await getGraphToken();
+        const { jobs, fileCount } = await fetchAllJobRecords(token);
+        all = jobs;
+        if (fileCount === 0 || jobs.length > 0) { _jobsCache = jobs; _jobsCacheAt = now; }
+      }
+      try { counters = (await loadJobCounters(await getGraphToken())).counters || {}; } catch (e) {}
+    } else {
+      all = readLocalJson('records', []);
+      counters = (readLocalJson('jobcounters', { counters: {} }).counters) || {};
+    }
+    const pilot = String(req.query.pilot || '').trim().toLowerCase();
+    const jobs = (all || [])
+      .filter(r => r && r.jobNo && r.client) // Job Advice Sheets only
+      .filter(r => !pilot || String(r.pilotName || '').trim().toLowerCase() === pilot)
+      .map(r => ({
+        jobNo: r.jobNo, jobCode: r.jobCode || '', date: r.flightDate || '',
+        submittedAt: r.submittedAt || '', client: r.client || '',
+        pilotName: r.pilotName || '', aircraftReg: r.aircraftReg || '', aircraftType: r.aircraftType || '',
+        hireType: r.hireType || 'wet', crew: Array.isArray(r.crew) ? r.crew : [],
+        pilot2Name: r.pilot2Name || '', lines: r.lines || [], totalHours: r.totalHours || 0,
+        notes: r.notes || '', hasSubbie: !!r.hasSubbie,
+      }))
+      .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)))
+      .slice(0, 300);
+    res.json({ ok: true, jobs, counters });
+  } catch (err) {
+    console.error('job-history error:', err.message);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 /* ── Serialize draft claims within this process ───────────────
    Two iPads opening the Jobs tab at almost the same instant could
    both read the same "unclaimed" draft before either had written
@@ -1730,7 +1776,7 @@ app.post(['/send', '/api/send'], requireDevice, async (req, res) => {
     const defStatus = dv.grounded ? 'AIRCRAFT GROUNDED' : (dv.deferred ? 'Deferred' : 'Unserviceability');
     const subject = isDefect
       ? `⚠ DEFECT REPORT — ${bundle.callsign} — ${defStatus} — ${dv.systemAffected || 'Defect'} — ${dateStr}`
-      : `Flight Paperwork — ${bundle.callsign} — ${formName} — ${dateStr}`;
+      : `${bundleHasSubbie(bundle) ? '💲 SUBBIE — INVOICE OUT — ' : ''}Flight Paperwork — ${bundle.callsign} — ${formName} — ${dateStr}`;
     const sender  = process.env.SENDER_EMAIL;
     const opsTo   = process.env.OPS_EMAIL;
 
@@ -1945,6 +1991,15 @@ app.post(['/send', '/api/send'], requireDevice, async (req, res) => {
   }
 });
 
+/* "Subbie" = a pilot from another company flying on the job (usually
+   on a dual). Picked from the pilot list on the iPad; flags the job so
+   the office knows to invoice out for the other contractor. */
+function isSubbieName(n) { return String(n || '').trim().toLowerCase() === 'subbie'; }
+function bundleHasSubbie(bundle) {
+  const crew = Array.isArray(bundle.crew) ? bundle.crew : [];
+  return isSubbieName(bundle.pilot2Name) || crew.some(c => c && isSubbieName(c.pilotName));
+}
+
 /* ── Save job record to OneDrive _records/ ────────────────── */
 async function saveJobRecord(token, bundle, oneDriveUrl) {
   _jobsCache = null; // invalidate cache so next report load is fresh
@@ -1962,6 +2017,7 @@ async function saveJobRecord(token, bundle, oneDriveUrl) {
     pilot2Name:   bundle.sms?.values?.trainerName || bundle.pilot2Name || '',
     crew:         Array.isArray(bundle.crew) ? bundle.crew : [],
     client:       bundle.client     || '',
+    hasSubbie:    bundleHasSubbie(bundle),
     hireType:     bundle.hireType   || 'wet',
     totalHours:   bundle.totalHours || 0,
     lines:        bundle.lines      || [],
@@ -2186,8 +2242,9 @@ async function buildPDF(bundle) {
       kv('Hire Type', bundle.hireType === 'dry' ? 'Dry Hire' : bundle.hireType === 'dual' ? 'Dual Flight' : 'Wet Hire');
       const crewList = Array.isArray(bundle.crew) && bundle.crew.length ? bundle.crew : (bundle.pilot2Name ? [{ pilotName: bundle.pilot2Name, aircraftReg: bundle.aircraft2Reg }] : []);
       crewList.forEach((c, i) => {
-        if (c.pilotName) kv(`Pilot ${i + 2}`, c.pilotName + (c.aircraftReg ? ` — ${c.aircraftReg}` : ''));
+        if (c.pilotName) kv(`Pilot ${i + 2}`, (isSubbieName(c.pilotName) ? 'SUBBIE (other company pilot)' : c.pilotName) + (c.aircraftReg ? ` — ${c.aircraftReg}` : ''));
       });
+      if (crewList.some(c => isSubbieName(c.pilotName))) kv('Subcontractor', 'Subbie on this job — invoice out for the other contractor');
     }
 
     /* ── Job Advice: Flight hour lines ── */

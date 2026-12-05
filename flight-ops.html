@@ -588,6 +588,9 @@ input.bad,select.bad{border-color:var(--red);background:#FFF8F7;}
 .seg-btn.active{background:var(--card);color:var(--navy);font-weight:700;box-shadow:0 1px 4px rgba(10,14,40,.12);}
 .seg-btn.active[data-hire=dry]{background:var(--or-bg);color:var(--or-t);}
 .seg-btn.active[data-hire=dual]{background:var(--blue-bg);color:var(--blue);}
+/* field-level validation messages: hidden until jFieldErr() adds .show */
+.err{display:none;color:#BC2018;font-size:12px;font-weight:600;margin-top:4px;}
+.err.show{display:block;}
 .hire-banner{border-radius:var(--r);padding:9px 13px;margin-bottom:10px;font-size:13px;
   font-weight:600;display:flex;gap:8px;align-items:flex-start;}
 .hire-banner.dry{background:var(--or-bg);color:var(--or-t);border:1px solid #EED4A0;}
@@ -1071,8 +1074,9 @@ select.has-value{font-weight:700;color:var(--navy);}
         <div class="grid2">
           <div>
             <label class="fl">Pilot <span class="req">*</span></label>
-            <select id="f-pilot" onchange="jDebouncedSave()"><option value="">Select pilot…</option></select>
+            <select id="f-pilot" onchange="jDebouncedSave();jShowLastSheet()"><option value="">Select pilot…</option></select>
             <div class="err" id="err-pilot">Select a pilot</div>
+            <div id="j-last-sheet" style="display:none;margin:8px 0 0;padding:9px 12px;border-radius:10px;background:var(--blue-bg);color:var(--blue);font-size:13px;font-weight:600;line-height:1.45;"></div>
           </div>
           <div>
             <label class="fl">Aircraft <span class="req">*</span></label>
@@ -1202,6 +1206,7 @@ select.has-value{font-weight:700;color:var(--navy);}
       <button class="filter-chip" data-filter="synced" onclick="jSetHistFilter('synced')">Synced</button>
       <button class="filter-chip" data-filter="draft" onclick="jSetHistFilter('draft')">Draft</button>
     </div>
+    <div id="hist-last" style="margin:0 0 10px;"></div>
     <div id="hist-list"></div>
   </div>
 
@@ -2254,7 +2259,7 @@ const Modal = {
 $('modal-bg').addEventListener('click', e => { if (e.target === $('modal-bg')) Modal.hide(); });
 function riskClass(v) { return v <= 3 ? 'rG' : v <= 5 ? 'rY' : v <= 7 ? 'rO' : 'rR'; }
 function pad2(n) { return String(n).padStart(2, '0'); }
-const APP_VERSION = 'v63'; // keep in step with CACHE_NAME in sw.js — one bump, both places
+const APP_VERSION = 'v64'; // keep in step with CACHE_NAME in sw.js — one bump, both places
 function todayISO() { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth()+1) + '-' + pad2(d.getDate()); }
 
 /* All server calls go through here so the device token rides along.
@@ -2413,7 +2418,7 @@ const App = {
       if (this.S.configured) await DB.put('kv', this.S, 'settings');
     }
     this.syncFleetFromServer(); // fire-and-forget: picks up any admin fleet/W&B changes since this device last opened, offline-safe
-    window.addEventListener('online',  () => { this.updatePill(); this.trySync(); this.syncFleetFromServer(); if (typeof jAutoSync === 'function') jAutoSync(); if (typeof Notices !== 'undefined') Notices.sync(); });
+    window.addEventListener('online',  () => { this.updatePill(); this.trySync(); this.syncFleetFromServer(); if (typeof jAutoSync === 'function') jAutoSync(); if (typeof jFetchServerHistory === 'function') jFetchServerHistory(); if (typeof Notices !== 'undefined') Notices.sync(); });
     window.addEventListener('offline', () => this.updatePill());
     this.setChip(this.fleetChip());
     if (!this.S.configured) this.show('scr-setup');
@@ -4355,6 +4360,84 @@ const jAdd   = (rec) => DB.put('jobs', rec);   // keyPath:id autoIncrement — o
 const jSave  = (rec) => DB.put('jobs', rec);   // rec must have id for update
 const jDel   = (id) => DB.del('jobs', id);
 
+/* ── Office job-sheet history ────────────────────────────────────
+   The on-device History only knows sheets submitted from THIS iPad, and
+   iPad storage can be wiped (Safari clearing site data, opening the app
+   in Safari instead of from the home-screen icon, a reinstall, a
+   different iPad). So we also pull every Job Advice Sheet the office has
+   received (/api/job-history), cache it here for offline, and merge it
+   into History. That's also where "last job sheet number" comes from. */
+const J_SUBBIE = 'Subbie';
+function jIsSubbie(n) { return String(n||'').trim().toLowerCase() === 'subbie'; }
+function jJobHasSubbie(j) { return !!j.hasSubbie || jIsSubbie(j.pilot2Name) || (Array.isArray(j.crew) && j.crew.some(c => c && jIsSubbie(c.pilotName))); }
+function jJobKey(j) { return (j.jobCode||'') + '|' + (j.jobNo||0); }
+async function jFetchServerHistory() {
+  try {
+    if (!navigator.onLine) return false;
+    const res = await apiFetch('/api/job-history?_=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) return false;
+    const d = await res.json();
+    if (!d || !d.ok) return false;
+    await jKvSet('serverHistory', { jobs: d.jobs || [], counters: d.counters || {}, fetchedAt: Date.now() });
+    jShowLastSheet();
+    return true;
+  } catch (e) { return false; }
+}
+async function jAllWithOffice() {
+  const local = await jAll();
+  const sh = await jKvGet('serverHistory', null);
+  const have = new Set(local.filter(j => j.jobNo).map(jJobKey));
+  const office = ((sh && sh.jobs) || []).filter(j => j.jobNo && !have.has(jJobKey(j))).map(j => ({
+    ...j, id: 'office:' + jJobKey(j), status: 'synced', fromOffice: true, signatureDataURL: null,
+    createdAt: Date.parse(j.submittedAt) || Date.parse((j.date||'') + 'T12:00:00') || 0,
+  }));
+  return local.concat(office);
+}
+async function jGetAny(id) {
+  if (typeof id === 'string' && id.startsWith('office:')) {
+    const all = await jAllWithOffice();
+    return all.find(j => j.id === id) || null;
+  }
+  return jGet(typeof id === 'string' && /^\d+$/.test(id) ? Number(id) : id);
+}
+/* Latest real (numbered, not draft) sheet for a pilot, plus the last
+   number the office has issued to that pilot's code. */
+function jLastSheetFrom(jobs, counters, pilotName) {
+  const key = String(pilotName||'').trim().toLowerCase();
+  if (!key) return null;
+  const mine = jobs.filter(j => j.jobNo && j.status !== 'draft' && String(j.pilotName||'').trim().toLowerCase() === key);
+  if (!mine.length) return null;
+  mine.sort((a, b) => (b.jobNo - a.jobNo) || ((b.createdAt||0) - (a.createdAt||0)));
+  const last = mine[0];
+  const issued = last.jobCode && counters ? (counters[last.jobCode] || 0) : 0;
+  return { last, issued: issued > last.jobNo ? issued : 0 };
+}
+async function jShowLastSheet() {
+  const box = document.getElementById('j-last-sheet');
+  if (!box) return;
+  const pilot = document.getElementById('f-pilot')?.value || '';
+  if (!pilot) { box.style.display = 'none'; return; }
+  const jobs = await jAllWithOffice();
+  const sh = await jKvGet('serverHistory', null);
+  const r = jLastSheetFrom(jobs, sh && sh.counters, pilot);
+  box.style.display = '';
+  if (!r) { box.innerHTML = '📋 No previous job sheets found for ' + esc(pilot) + (sh ? '' : ' on this iPad yet — connect to load office history'); return; }
+  const l = r.last;
+  box.innerHTML = '📋 Last job sheet: <b>' + jFmtJobNo(l.jobNo, l.jobCode) + '</b> — ' + jFmtDate(l.date) + (l.client ? ' · ' + esc(l.client) : '') +
+    (r.issued ? '<br><span style="opacity:.8">Last number issued by office: <b>' + jFmtJobNo(r.issued, l.jobCode) + '</b></span>' : '');
+}
+function jRenderLastSheets(jobs) {
+  const el = document.getElementById('hist-last');
+  if (!el) return;
+  const names = [...new Set(jobs.filter(j => j.jobNo && j.status !== 'draft').map(j => String(j.pilotName||'').trim()).filter(Boolean))];
+  if (!names.length) { el.innerHTML = ''; return; }
+  // Pilots on this iPad's list first, then anyone else the office has sheets for
+  const roster = jGetPilots();
+  names.sort((a, b) => { const ai = roster.indexOf(a), bi = roster.indexOf(b); return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi) || a.localeCompare(b); });
+  const rows = names.map(n => { const r = jLastSheetFrom(jobs, null, n); return r ? `<div class="kv-row"><div class="k">${esc(n)}</div><div class="v"><b>${jFmtJobNo(r.last.jobNo, r.last.jobCode)}</b> · ${jFmtDate(r.last.date)}</div></div>` : ''; }).join('');
+  el.innerHTML = `<div class="card" style="margin:0;"><div class="card-title">Last job sheet number</div>${rows}</div>`;
+}
+
 /* ── Pilots & fleet from shared App.S ───────────────────────── */
 function jGetPilots()  { return (App.S && App.S.crew)  ? App.S.crew.map(c=>c.name||c).filter(Boolean) : []; }
 function jGetFleet()   {
@@ -4388,7 +4471,7 @@ function jShowTab(tab) {
   const tb = document.getElementById('jtab-' + tab);
   if (s) s.classList.add('active');
   if (tb) tb.classList.add('active');
-  if (tab === 'history') jRenderHistory();
+  if (tab === 'history') { jRenderHistory(); jFetchServerHistory().then(ok => { if (ok && jCurrentTab === 'history') jRenderHistory(); }); }
   if (tab === 'sync')    jRenderSync();
   const dd = document.getElementById('client-dropdown');
   if (dd) dd.classList.remove('open');
@@ -4510,6 +4593,7 @@ async function jInitForm(keepJobNo=false) {
   jCurrentStep = 1;
   jShowStep(1);
   jDraftId = null;
+  jShowLastSheet();
 }
 function jFmtJobNo(n, code) {
   // Historic jobs (submitted before per-pilot numbering) have no code —
@@ -4597,8 +4681,13 @@ async function jLoadPilotsAndFleet() {
   const pilotSels = [document.getElementById('f-pilot'), ...document.querySelectorAll('.crew-pilot-sel')].filter(Boolean);
   pilotSels.forEach(sel => {
     const prev = sel.value;
-    sel.innerHTML = sortedPilots.length
-      ? `<option value="">Select pilot…</option>` + sortedPilots.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('')
+    // Extra-pilot rows (dual / multi-aircraft) also offer "Subbie" — another
+    // company's pilot. The office sees it flagged and knows to invoice out.
+    const isCrew = sel.classList.contains('crew-pilot-sel');
+    const subbieOpt = (isCrew && !sortedPilots.some(n => jIsSubbie(n)))
+      ? `<option value="${J_SUBBIE}">${J_SUBBIE} (other company pilot)</option>` : '';
+    sel.innerHTML = (sortedPilots.length || subbieOpt)
+      ? `<option value="">Select pilot…</option>` + sortedPilots.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('') + subbieOpt
       : '<option value="">No pilots — go to Settings to add</option>';
     if (prev) sel.value = prev;
   });
@@ -4901,6 +4990,7 @@ async function jSubmitJob(status) {
     jSyncJobToServer(savedJob).then(async ok=>{
       const cvEl=document.getElementById('confirm-cloud-status');
       if(cvEl){ cvEl.textContent=ok?'☁ Sent to office':'⚠ Saved offline — will sync'; cvEl.className='cv '+(ok?'sent':'offline'); }
+      if(ok) jFetchServerHistory();
       await jUpdateSyncBadge();
     }).catch(()=>{});
     await jUpdateSyncBadge();
@@ -4935,7 +5025,8 @@ function jSetHistFilter(f) {
   jRenderHistory();
 }
 async function jRenderHistory() {
-  const jobs=await jAll();
+  const jobs=await jAllWithOffice();
+  jRenderLastSheets(jobs);
   const q=(document.getElementById('hist-search').value||'').trim().toLowerCase();
   let list=jobs.sort((a,b)=>b.createdAt-a.createdAt);
   if(jHistFilter!=='all') list=list.filter(j=>j.status===jHistFilter);
@@ -4943,7 +5034,7 @@ async function jRenderHistory() {
   const el=document.getElementById('hist-list');
   if(!list.length){ el.innerHTML='<div class="no-results">No records found</div>'; return; }
   const groups=jGroupByDate(list);
-  el.innerHTML=groups.map(g=>`<div class="date-group-label">${g.label}</div>${g.jobs.map(j=>`<div class="hist-row" onclick="jShowDetail(${j.id})"><div class="hr-left"><div class="hr-job">${jFmtJobNo(j.jobNo,j.jobCode)} — ${esc(j.client)}</div><div class="hr-meta">${jFmtDate(j.date)} · ${esc(j.pilotName)} · ${esc(j.aircraftReg)}</div><div class="hr-meta" style="margin-top:3px;"><span class="badge ${j.status}">${jStatusLabel(j.status)}</span></div></div><div class="hr-right"><div class="hr-hours">${(j.totalHours||0).toFixed(1)}</div><div class="hr-hrs-label">hrs</div></div></div>`).join('')}`).join('');
+  el.innerHTML=groups.map(g=>`<div class="date-group-label">${g.label}</div>${g.jobs.map(j=>`<div class="hist-row" onclick="jShowDetail(${typeof j.id==='number'?j.id:`'${esc(j.id)}'`})"><div class="hr-left"><div class="hr-job">${jFmtJobNo(j.jobNo,j.jobCode)} — ${esc(j.client)}${jJobHasSubbie(j)?' <span class="badge draft" style="margin-left:4px;">SUBBIE</span>':''}</div><div class="hr-meta">${jFmtDate(j.date)} · ${esc(j.pilotName)} · ${esc(j.aircraftReg)}</div><div class="hr-meta" style="margin-top:3px;"><span class="badge ${j.status}">${j.fromOffice?'Office record':jStatusLabel(j.status)}</span></div></div><div class="hr-right"><div class="hr-hours">${(j.totalHours||0).toFixed(1)}</div><div class="hr-hrs-label">hrs</div></div></div>`).join('')}`).join('');
 }
 function jGroupByDate(jobs) {
   const now=new Date(), today=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime();
@@ -4957,19 +5048,19 @@ function jFmtDate(d){ if(!d) return '—'; try{ return new Date(d+'T00:00:00').t
 
 /* ── Detail view ─────────────────────────────────────────────── */
 async function jRenderDetail(id) {
-  const job=await jGet(id); if(!job) return;
+  const job=await jGetAny(id); if(!job) return;
   const hireMap={wet:'Wet Hire',dry:'Dry Hire'};
   const linesHTML=(job.lines||[]).map(l=>`<div style="display:grid;grid-template-columns:128px 1fr 75px;gap:6px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;align-items:center;"><div style="color:var(--ink);font-weight:700;font-size:15px;">${l.date?jFmtDate(l.date):''}</div><div>${esc(l.desc)}</div><div style="font-weight:700;color:var(--navy);text-align:right;">${(l.hours||0).toFixed(1)} hrs</div></div>`).join('');
   const crew=jJobCrew(job);
   const crewHTML=crew.map((c,i)=>`<div class="kv-row"><div class="k">Pilot ${i+2}</div><div class="v">${esc(c.pilotName)||'—'}</div></div><div class="kv-row"><div class="k">Aircraft ${i+2}</div><div class="v">${esc(c.aircraftReg)||'—'}${c.aircraftType?' — '+esc(c.aircraftType):''}</div></div>`).join('');
   document.getElementById('detail-content').innerHTML=`
-    <div class="detail-hdr"><div class="dh-jobno">${jFmtJobNo(job.jobNo,job.jobCode)}${crew.length?' 🚁🚁':''}</div><div class="dh-sub"><span class="badge ${job.status}">${jStatusLabel(job.status)}</span></div><div class="dh-client">${esc(job.client)}</div></div>
+    <div class="detail-hdr"><div class="dh-jobno">${jFmtJobNo(job.jobNo,job.jobCode)}${crew.length?' 🚁🚁':''}</div><div class="dh-sub"><span class="badge ${job.status}">${job.fromOffice?'Office record':jStatusLabel(job.status)}</span></div><div class="dh-client">${esc(job.client)}</div></div>
     <div class="card"><div class="kv-row"><div class="k">Pilot</div><div class="v">${esc(job.pilotName)}</div></div><div class="kv-row"><div class="k">Aircraft</div><div class="v">${esc(job.aircraftReg)}${job.aircraftType?' — '+esc(job.aircraftType):''}</div></div><div class="kv-row"><div class="k">Hire Type</div><div class="v">${hireMap[job.hireType]||job.hireType}${crew.length?` · ${crew.length+1} aircraft`:''}</div></div>${crewHTML}${job.notes?`<div class="kv-row"><div class="k">Notes</div><div class="v">${esc(job.notes)}</div></div>`:''}</div>
     <div class="card"><div class="card-title">Flight Hours</div>${linesHTML}<div style="display:flex;justify-content:space-between;align-items:center;padding:11px 0 0;border-top:2px solid var(--navy);margin-top:4px;"><div style="font-weight:700;color:var(--navy);font-size:14px;">Total Flight Hours</div><div style="font-size:22px;font-weight:800;color:var(--orange);">${(job.totalHours||0).toFixed(1)} hrs</div></div></div>
     ${job.signatureDataURL?`<div class="card"><div class="card-title">Pilot Signature</div><img src="${job.signatureDataURL}" style="max-width:100%;max-height:100px;border:1px solid var(--line);border-radius:8px;"></div>`:''}
   `;
-  document.getElementById('det-edit-btn').style.display=job.status==='draft'?'':'none';
-  document.getElementById('det-send-btn').style.display=job.status!=='synced'?'':'none';
+  document.getElementById('det-edit-btn').style.display=(job.status==='draft'&&!job.fromOffice)?'':'none';
+  document.getElementById('det-send-btn').style.display=(job.status!=='synced'&&!job.fromOffice)?'':'none';
 }
 
 async function jEditJob() {
@@ -4984,6 +5075,7 @@ async function jEditJob() {
   const aircraft=jGetFleet();
   // Set pilots and aircraft by name/registration (values are now strings, not indices)
   if(job.pilotName) document.getElementById('f-pilot').value=job.pilotName;
+  jShowLastSheet();
   if(job.aircraftReg) document.getElementById('f-aircraft').value=job.aircraftReg;
   jSetHire(job.hireType||'wet');
   const crew=jJobCrew(job);
@@ -5009,7 +5101,7 @@ async function jSendToOffice() {
   await jUpdateSyncBadge(); jRenderDetail(jCurrentDetailId); toast('📤 Queued for sync');
 }
 async function jPrintJob() {
-  const job=await jGet(jCurrentDetailId); if(!job) return;
+  const job=await jGetAny(jCurrentDetailId); if(!job) return;
   jBuildPrint(job); window.print();
 }
 function jBuildPrint(job) {
@@ -5903,6 +5995,7 @@ const Notices = {
 Promise.resolve(App.init()).catch(e => console.error(e)).finally(() => Notices.init());
 jBoot().catch(console.error);
 calImportDrafts().catch(() => {});
+jFetchServerHistory().catch(() => {});
 
 /* ── SPA back-button guard ───────────────────────────────────────
    Push a dummy entry so the browser "back" stays inside the app.

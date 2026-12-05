@@ -28,7 +28,7 @@ is registered under both shapes).
 
 ## Versioning
 `APP_VERSION` in flight-ops.html and `CACHE_NAME` in sw.js — bump both
-together on every deploy (currently v56).
+together on every deploy (currently v64).
 
 ## Deploying
 Upload changed files via GitHub web (Add file → Upload files → commit to main).
@@ -56,3 +56,17 @@ Both components auto-deploy. iPads pick up HTML changes on next online open
   Issue / acknowledge / withdraw also go to the audit log.
 - `pdfjs.min.js` + `pdfjs.worker.min.js` (pdf.js 3.11.174 legacy build) live at
   the repo root and are precached by sw.js.
+
+## Job sheet history + Subbie (Dec 2026, v64)
+- New `GET /api/job-history[?pilot=]` (device token): every Job Advice Sheet the
+  office has in `_records/` (no signatures) + last number issued per pilot code.
+- Pilot app pulls it on open, on reconnect, after a submit and when History is
+  opened; caches it in IndexedDB for offline. History merges it with the
+  on-device sheets ("Office record" badge), shows a "Last job sheet number"
+  card per pilot, and the New Job form shows the selected pilot's last sheet.
+  Fixes history vanishing when an iPad's local storage is cleared.
+- "Subbie (other company pilot)" is offered in the Pilot 2/3/4 dropdowns.
+  A job with a Subbie gets `hasSubbie: true` on its record, a
+  "💲 SUBBIE — INVOICE OUT" email subject prefix, a Subcontractor line on the
+  PDF, and a SUBBIE badge in admin Paperwork and pilot History.
+- Field validation messages (.err) now hidden until triggered (CSS was missing).

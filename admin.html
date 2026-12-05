@@ -1417,6 +1417,7 @@ async function loadPaper(force){
   renderPaper();
   renderDash(); // PAPER just changed — refresh the "needs attention" match, whichever of loadCalendar/loadPaper finished first
 }
+function paperHasSubbie(j){ const isS=n=>String(n||'').trim().toLowerCase()==='subbie'; return !!j.hasSubbie || isS(j.pilot2Name) || (Array.isArray(j.crew) && j.crew.some(c=>c&&isS(c.pilotName))); }
 function renderPaper(){
   const ac = el('pw-ac').value, pl = el('pw-pilot').value;
   const df = el('pw-from').value, dt = el('pw-to').value;
@@ -1430,7 +1431,7 @@ function renderPaper(){
     ? '<table><tr><th>Flight</th><th>Pilot</th><th>Client</th><th style="text-align:right"></th></tr>' + rows.map(j => `<tr>
         <td>${esc(j.aircraftReg)||'—'} · ${esc(j.flightDate||j.date)||''}</td>
         <td class="st">${esc(j.pilotName||j.pilot)||'—'}</td>
-        <td class="st">${esc(j.client)||'—'}</td>
+        <td class="st">${esc(j.client)||'—'}${paperHasSubbie(j) ? ' <span title="Another company\'s pilot flew on this job — invoice out" style="background:#FFF1D6;color:#8A5A00;border-radius:5px;padding:2px 7px;font-size:11px;font-weight:700;margin-left:6px;white-space:nowrap;">💲 SUBBIE</span>' : ''}</td>
         <td style="text-align:right">${j.oneDriveUrl ? `<a class="btn btn-l btn-sm" href="${esc(j.oneDriveUrl)}" target="_blank" rel="noopener">PDF</a>` : ''}</td>
       </tr>`).join('') + '</table>'
     : '<div class="empty">No paperwork records found</div>';

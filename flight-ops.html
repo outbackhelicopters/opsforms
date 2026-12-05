@@ -970,7 +970,7 @@ select.has-value{font-weight:700;color:var(--navy);}
 <div id="topbar">
   <img class="logo" src="logo.png" alt="Outback Helicopter" onerror="this.style.display='none'">
   <div class="brandtxt"><div class="b1">OUTBACK</div><div class="b2">HELICOPTER</div><div class="b3">AIRWORK NT</div></div>
-  <span class="callsign" id="tb-callsign">—</span>
+  <span class="callsign" id="tb-callsign" style="display:none"></span>
   <span class="spacer"></span>
   <button id="syncpill" class="ok" aria-label="Sync status" onclick="App.showQueue()"><span class="dot"></span><span id="syncpill-txt">All sent</span></button>
 </div>
@@ -2259,7 +2259,7 @@ const Modal = {
 $('modal-bg').addEventListener('click', e => { if (e.target === $('modal-bg')) Modal.hide(); });
 function riskClass(v) { return v <= 3 ? 'rG' : v <= 5 ? 'rY' : v <= 7 ? 'rO' : 'rR'; }
 function pad2(n) { return String(n).padStart(2, '0'); }
-const APP_VERSION = 'v64'; // keep in step with CACHE_NAME in sw.js — one bump, both places
+const APP_VERSION = 'v65'; // keep in step with CACHE_NAME in sw.js — one bump, both places
 function todayISO() { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth()+1) + '-' + pad2(d.getDate()); }
 
 /* All server calls go through here so the device token rides along.
@@ -2562,11 +2562,11 @@ const App = {
   async saveSettings() {
     await DB.put('kv', this.S, 'settings');
   },
-  setChip(t) { $('tb-callsign').textContent = t; },
+  // Header chip only shows the aircraft picked for the form in progress;
+  // hidden otherwise (no more "9 AIRCRAFT" fleet count on the home screen).
+  setChip(t) { const el = $('tb-callsign'); el.textContent = t || ''; el.style.display = (t && t !== '—') ? '' : 'none'; },
   fleetChip() {
-    if (!this.S.configured) return '—';
-    const fl = this.S.fleet;
-    return fl.length === 1 ? fl[0].callsign : fl.length + ' AIRCRAFT';
+    return '';
   },
   curWb() {
     const ac = this.flight && this.S.fleet.find(a => a.id === this.flight.aircraftId);
